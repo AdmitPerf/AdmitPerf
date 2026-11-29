@@ -1,0 +1,35 @@
+{
+  "title": "AdmitPerf: Standardized Admission Control for LLM Inference",
+  "upload_type": "software",
+  "description": "AdmitPerf turns an LLM inference engine's raw metrics into signals, lets admission policies decide on those signals through one contract, decide(metrics) -> Decision, and records every decision in a form a report can compare across deployments. The policy core imports only the Python standard library. It does not provision, serve, scrape, or generate load.",
+  "creators": [
+    {
+      "name": "Jain, Harshul",
+      "orcid": "0009-0005-8083-5108"
+    }
+  ],
+  "license": "mit",
+  "access_right": "open",
+  "keywords": [
+    "llm",
+    "inference",
+    "admission control",
+    "serving",
+    "benchmark"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.20944/preprints202611.1079.v1",
+      "relation": "references",
+      "resource_type": "publication-preprint",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "https://pypi.org/project/admitperf/",
+      "relation": "isIdenticalTo",
+      "resource_type": "software",
+      "scheme": "url"
+    }
+  ],
+  "language": "eng"
+}

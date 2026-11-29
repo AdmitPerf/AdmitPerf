@@ -8,6 +8,7 @@ authors:
   - family-names: Jain
     given-names: Harshul
     email: harshuljain1393@gmail.com
+    orcid: "https://orcid.org/0009-0005-8083-5108"
 repository-code: "https://github.com/harshuljain13/AdmitPerf"
 url: "https://pypi.org/project/admitperf/"
 license: MIT
