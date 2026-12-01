@@ -35,6 +35,11 @@ git push origin v0.1.0
 
 A tag publishes. A branch never does.
 
+After PyPI, the workflow publishes a GitHub Release, and Zenodo archives that release and
+mints a DOI from `.zenodo.json`. Zenodo ignores `CITATION.cff` when `.zenodo.json` exists,
+so change both together; `tests/test_zenodo.py` fails when they disagree. A DOI, like a
+PyPI version, cannot be withdrawn.
+
 The workflow then goes **TestPyPI → install back out of TestPyPI → smoke-test → PyPI**. That
 round trip is the only thing that catches a missing dependency or a bad pin, because it is a
 real index resolve. A local path install cannot fail that way, which is why local success

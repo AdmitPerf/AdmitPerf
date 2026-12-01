@@ -344,7 +344,9 @@ says what belongs in this package, what does not, and the checks a PR has to pas
 ## Citing
 
 If AdmitPerf helps your work, please cite it. GitHub's **Cite this repository** button
-reads [`CITATION.cff`](CITATION.cff). The findings AdmitPerf is built on come from the
+reads [`CITATION.cff`](CITATION.cff). Every release is also archived on
+[Zenodo](https://zenodo.org), which gives it a DOI; cite the DOI of the version you
+used. The findings AdmitPerf is built on come from the
 survey:
 
 ```bibtex

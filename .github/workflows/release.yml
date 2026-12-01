@@ -26,6 +26,10 @@ name: Release
 # checks them in the OIDC claim, and a mismatch fails at the publish step with a
 # rejected token rather than anything that names the cause. They differ between the
 # two indexes on purpose: that is what stops a TestPyPI run reaching PyPI.
+#
+# After PyPI, a tag also publishes a GitHub Release. Zenodo archives the repository and
+# mints a DOI when a release is published, not when a tag is pushed, so without this
+# job nothing reaches Zenodo. Zenodo reads its metadata from .zenodo.json.
 on:
   push:
     tags: ["v*"]
@@ -163,3 +167,24 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: Publish the GitHub Release (Zenodo archives it)
+    needs: pypi
+    # Only what reached PyPI gets a DOI, so the archive and the index never disagree.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "$GITHUB_REF_NAME"
