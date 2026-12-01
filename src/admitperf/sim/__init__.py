@@ -1,0 +1,27 @@
+"""A CPU simulator of one LLM engine behind an AdmitPerf door.
+
+    from admitperf.policies import KvThreshold
+    from admitperf.sim import poisson, simulate
+
+    result = simulate(poisson(500, rate=4.0), KvThreshold(threshold=0.9), rule="vllm")
+    result.summary()
+
+The engine runs continuous batching with chunked prefill over a fixed KV budget. When
+the budget runs out it evicts a running request and recomputes it later, choosing the
+victim by vLLM's rule (newest first) or SGLang's (fewest decoded tokens first). Step
+times come from a `Cost`. Every request ends as an `admitperf.request/1` record, scored
+the way the shared schema says.
+
+Standard library only, like `core`: a simulator anyone can run is the point.
+"""
+
+from __future__ import annotations
+
+from admitperf.sim.arrival import Arrival
+from admitperf.sim.cost import Cost
+from admitperf.sim.engine import Engine
+from admitperf.sim.result import SimResult
+from admitperf.sim.simulate import simulate
+from admitperf.sim.trace import poisson, read_jsonl
+
+__all__ = ["Arrival", "Cost", "Engine", "SimResult", "poisson", "read_jsonl", "simulate"]

@@ -43,6 +43,19 @@ def _vllm_prefix_hit_rate(m: Mapping[str, float]) -> float:
     return m[hits] / m[queries]
 
 
+def vllm_scrape(*, kv_usage: float, waiting: int, running: int) -> dict[str, float]:
+    """What a vLLM `/metrics` scrape reports for an engine in this state.
+
+    For the simulator: a policy run there reads the same names, through the same
+    sources, as it would on a real engine, so nothing about it changes between the two.
+    """
+    return {
+        "vllm:kv_cache_usage_perc": kv_usage,
+        "vllm:num_requests_waiting": float(waiting),
+        "vllm:num_requests_running": float(running),
+    }
+
+
 KV_PRESSURE = Signal(
     "kv_pressure",
     # vLLM renamed gpu_cache_usage_perc -> kv_cache_usage_perc. Listing both makes a
