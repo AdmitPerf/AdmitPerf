@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from admitperf.sim.request import SimRequest
@@ -70,3 +72,12 @@ class SimResult:
             "goodput": good / n if n else None,
             "mean_tpot_s": sum(tpot) / len(tpot) if tpot else None,
         }
+
+    def write(self, path: str | Path) -> Path:
+        """One JSONL file: the run header, then one record per request."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w") as f:
+            for line in [self.header, *self.records()]:
+                f.write(json.dumps(line) + "\n")
+        return path

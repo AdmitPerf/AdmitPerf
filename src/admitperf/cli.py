@@ -4,6 +4,7 @@
     admitperf watch http://host:8000/metrics --for 1h -o trace.jsonl
     admitperf report trace.jsonl
     admitperf compare baseline.jsonl with-policy.jsonl
+    admitperf sim -p no_admission -p kv_threshold:threshold=0.8
     admitperf dashboard
 
 `admitperf.core` never fetches anything, because a network round trip has no place
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 import click
 
@@ -262,6 +264,111 @@ def dashboard(port: int) -> None:
         ],
         check=False,
     )
+
+
+def _policy(spec: str) -> Any:
+    """`kv_threshold:threshold=0.8,retry_after_ms=500` -> a configured policy."""
+    from admitperf import policies as shipped
+
+    name, _, args = spec.partition(":")
+    by_name = {getattr(shipped, c).name: getattr(shipped, c) for c in shipped.__all__}
+    if name not in by_name:
+        raise SystemExit(f"no policy {name!r}. `admitperf policies` lists them: {sorted(by_name)}")
+    params: dict[str, float] = {}
+    for pair in filter(None, args.split(",")):
+        key, eq, value = pair.partition("=")
+        if not eq:
+            raise SystemExit(f"{spec!r}: parameters are key=value, got {pair!r}")
+        try:
+            params[key.strip()] = float(value)
+        except ValueError:
+            raise SystemExit(f"{spec!r}: {key} must be a number, got {value!r}") from None
+    return by_name[name](**params)
+
+
+@main.command()
+@click.option(
+    "-p",
+    "--policy",
+    "specs",
+    multiple=True,
+    default=("no_admission", "kv_threshold:threshold=0.8"),
+    show_default=True,
+    help="NAME or NAME:key=value,... ; repeat to compare",
+)
+@click.option("--rule", type=click.Choice(["vllm", "sglang"]), default="vllm", show_default=True)
+@click.option("--requests", "n", default=400, show_default=True, help="Poisson arrivals")
+@click.option("--rate", default=1.0, show_default=True, help="arrivals per second")
+@click.option("--seed", default=0, show_default=True)
+@click.option("--trace", type=click.Path(exists=True, dir_okay=False), help="JSONL trace")
+@click.option("--cost", type=click.Path(exists=True, dir_okay=False), help="admitperf.cost/1")
+@click.option("--horizon", default="10m", show_default=True, help="censor what is unfinished")
+@click.option("-o", "--out", help="write <out>/<arm>.jsonl: run header, then one record each")
+def sim(
+    specs: tuple[str, ...],
+    rule: str,
+    n: int,
+    rate: float,
+    seed: int,
+    trace: str | None,
+    cost: str | None,
+    horizon: str,
+    out: str | None,
+) -> None:
+    """Compare policies on a simulated engine. CPU only, free, deterministic.
+
+    \b
+      admitperf sim
+      admitperf sim -p no_admission -p queue_depth:max_waiting=4 --rule sglang
+      admitperf sim --trace trace.jsonl --cost fitted.json -o runs/
+
+    Every policy faces the same arrivals. Without --cost the step times are an interim
+    fit, not a calibration: good for ranking, not for quoting.
+    """
+    from admitperf.sim import Cost, poisson, read_jsonl, simulate
+
+    arrivals = read_jsonl(trace) if trace else poisson(n, rate, seed=seed)
+    fitted = Cost.from_json(cost) if cost else Cost()
+    label = Path(trace).name if trace else f"poisson(n={n}, rate={rate:g}, seed={seed})"
+    click.echo(f"{len(arrivals)} arrivals, {label}, rule={rule}, cost: {fitted.source}\n")
+    cols = ("rejected", "abandoned", "censored", "hold p90 s", "evict/req", "goodput@5s")
+    width = max(len(x) for x in ("arm", *specs)) + 2
+    click.echo(f"{'arm':<{width}}" + "".join(f"{c:>12}" for c in cols))
+    idle = []
+    for spec in specs:
+        policy = _policy(spec)
+        res = simulate(
+            arrivals,
+            policy,
+            cost=fitted,
+            rule=rule,
+            horizon_s=_seconds(horizon),
+            arm=spec,
+            trace=label,
+            seed=None if trace else seed,
+        )
+        s = res.summary()
+        cells = (
+            s["rejected_rate"],
+            s["abandoned_rate"],
+            s["censored"],
+            s["hold_p90_s"],
+            s["evictions_per_request"],
+            s["goodput"],
+        )
+        row = "".join(f"{'-' if v is None else f'{v:.3g}':>12}" for v in cells)
+        click.echo(f"{spec:<{width}}{row}")
+        if not policy.baseline and not (s["rejected_rate"] or s["abandoned_rate"]):
+            idle.append(spec)
+        if out:
+            res.write(Path(out) / f"{spec.replace(':', '_').replace(',', '_')}.jsonl")
+    for spec in idle:
+        click.echo(
+            f"\n!! {spec} never refused a request: either its threshold was never crossed "
+            "or its signal is not available here (the simulator has no prefix cache)"
+        )
+    if out:
+        click.echo(f"\nrecords in {out}/")
 
 
 @main.command()

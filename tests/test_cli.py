@@ -164,3 +164,36 @@ def test_demo_writes_the_documented_layout(tmp_path, monkeypatch) -> None:
     log = tmp_path / "experiments" / "demo" / "no_admission" / "r2.jsonl"
     assert log.exists()
     assert Log.read(log), "the log should not be empty"
+
+
+def test_sim_compares_policies_on_the_same_arrivals(tmp_path, monkeypatch) -> None:
+    import json
+
+    r = _run(tmp_path, monkeypatch, "sim", "--requests", "120", "--rate", "1.0", "-o", "runs")
+    assert r.exit_code == 0, r.output
+    assert "kv_threshold:threshold=0.8" in r.output
+    files = sorted((tmp_path / "runs").glob("*.jsonl"))
+    assert [f.name for f in files] == ["kv_threshold_threshold=0.8.jsonl", "no_admission.jsonl"]
+    lines = [json.loads(x) for x in files[0].read_text().splitlines()]
+    assert lines[0]["schema"] == "admitperf.run/1"
+    assert len(lines) == 121 and {x["schema"] for x in lines[1:]} == {"admitperf.request/1"}
+    ids = [[json.loads(x)["request_id"] for x in f.read_text().splitlines()[1:]] for f in files]
+    assert ids[0] == ids[1]
+
+
+def test_sim_names_the_policies_it_knows(tmp_path, monkeypatch) -> None:
+    r = _run(tmp_path, monkeypatch, "sim", "-p", "nope")
+    assert r.exit_code != 0 and "kv_threshold" in r.output
+
+
+def test_sim_rejects_a_parameter_that_is_not_a_number(tmp_path, monkeypatch) -> None:
+    r = _run(tmp_path, monkeypatch, "sim", "-p", "kv_threshold:threshold=high")
+    assert r.exit_code != 0 and "must be a number" in r.output
+
+
+def test_sim_flags_a_policy_that_never_refused(tmp_path, monkeypatch) -> None:
+    spec = "dual_gate:threshold=0.8,min_hit_rate=0.3"
+    r = _run(tmp_path, monkeypatch, "sim", "--requests", "60", "-p", "no_admission", "-p", spec)
+    assert r.exit_code == 0, r.output
+    assert f"!! {spec} never refused" in r.output
+    assert "!! no_admission" not in r.output
