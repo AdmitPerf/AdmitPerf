@@ -12,6 +12,15 @@ victim by vLLM's rule (newest first) or SGLang's (fewest decoded tokens first). 
 times come from a `Cost`. Every request ends as an `admitperf.request/1` record, scored
 the way the shared schema says.
 
+`scenario` builds workloads that drift mid-run (tier mix, output length, a burst,
+replica loss or addition) to compare a policy that adapts with one that does not.
+
+`summary()` also scores each tier against a hard and a soft SLO (`DEFAULT_SLOS`).
+
+`read_azure` and `read_burstgpt` load the public Azure 2024 and BurstGPT traces (never
+committed here). `rate_curve` takes a trace's load shape, and `curve_phases` replays it,
+such as a day of the Azure per-minute rate.
+
 Standard library only, like `core`: a simulator anyone can run is the point.
 """
 
@@ -20,8 +29,31 @@ from __future__ import annotations
 from admitperf.sim.arrival import Arrival
 from admitperf.sim.cost import Cost
 from admitperf.sim.engine import Engine
+from admitperf.sim.phase import Phase
 from admitperf.sim.result import SimResult
+from admitperf.sim.scenario import SCENARIOS, curve_phases, phased, scenario
 from admitperf.sim.simulate import simulate
-from admitperf.sim.trace import poisson, read_jsonl
+from admitperf.sim.slo import DEFAULT_SLOS, SLO
+from admitperf.sim.target import Target
+from admitperf.sim.trace import poisson, rate_curve, read_azure, read_burstgpt, read_jsonl
 
-__all__ = ["Arrival", "Cost", "Engine", "SimResult", "poisson", "read_jsonl", "simulate"]
+__all__ = [
+    "DEFAULT_SLOS",
+    "SCENARIOS",
+    "SLO",
+    "Arrival",
+    "Cost",
+    "Engine",
+    "Phase",
+    "SimResult",
+    "Target",
+    "curve_phases",
+    "phased",
+    "poisson",
+    "rate_curve",
+    "read_azure",
+    "read_burstgpt",
+    "read_jsonl",
+    "scenario",
+    "simulate",
+]

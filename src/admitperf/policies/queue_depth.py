@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from admitperf.core.decision import Decision
+from admitperf.core.knob import Knob
 from admitperf.core.policy import Policy
 from admitperf.core.signals import QUEUE_DEPTH
 
@@ -24,13 +25,18 @@ class QueueDepth(Policy):
     signal_quantity = "queue_depth"
     slo_awareness = "stability"
     signal_structure = "scalar"
+    knobs = {
+        "max_waiting": Knob(0, 100_000, doc="queued requests above which to refuse"),
+        "retry_after_ms": Knob(0, 600_000, default=0, integer=True, doc="defer window; 0 rejects"),
+    }
 
     max_waiting: float
+    retry_after_ms: int
 
     def decide(self, metrics: Mapping[str, float]) -> Decision:
         waiting = QUEUE_DEPTH.read(metrics)
         if waiting is not None and waiting > self.max_waiting:
-            retry = getattr(self, "retry_after_ms", 0)
+            retry = self.retry_after_ms
             if retry:
                 return self.defer("queue_depth", retry_after_ms=retry)
             return self.reject("queue_depth")

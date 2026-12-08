@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import math
 import time
 import zlib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
+from admitperf.core.artifact import Artifact
 from admitperf.core.decision import Decision
+from admitperf.core.knob import Knob
 from admitperf.core.log import Log
 from admitperf.core.signals import ALL
 from admitperf.core.verdict import Verdict
@@ -84,6 +87,11 @@ class Policy:
     #: the load, which is exactly backwards.
     baseline: ClassVar[bool] = False
 
+    #: The numeric parameters a tuner may move, with their bounds. Everything a
+    #: control plane learns reaches the request path as values for these, packed in an
+    #: `Artifact` and swapped in by `install`; nothing else about the policy changes.
+    knobs: ClassVar[Mapping[str, Knob]] = {}
+
     def __init__(
         self,
         *,
@@ -93,6 +101,7 @@ class Policy:
         notes: str | None = None,
         provenance: dict[str, str] | None = None,
         enforce: float = 1.0,
+        lock: tuple[str, ...] = (),
         **params: Any,
     ) -> None:
         """
@@ -113,6 +122,9 @@ class Policy:
             "default". Reporting item 5: a policy carrying a hardware-dependent
             constant cannot be reproduced without it, and a threshold inherited from a
             paper run on other hardware is a different claim from one fitted here.
+        lock
+            Knobs this deployment pins, on top of any the class locks: a tier's
+            reserved share, a compliance cap. `install` refuses to move them.
         """
         if not self.name:
             raise ValueError(f"{type(self).__name__} needs a `name`")
@@ -127,9 +139,71 @@ class Policy:
         #: measured but not governed, so one run gives you both sides under identical
         #: conditions — and caps the blast radius in production.
         self.enforce = enforce
-        self.params = dict(params)
+        unknown = set(lock) - set(self.knobs)
+        if unknown:
+            raise ValueError(f"cannot lock undeclared knobs: {sorted(unknown)}")
+        self.locked = frozenset(lock) | {k for k, v in self.knobs.items() if v.locked}
+        values = {k: params.pop(k) for k in list(params) if k in self.knobs}
+        for key, knob in self.knobs.items():
+            if key not in values and (knob.default is not None or knob.optional):
+                values[key] = knob.default
+        missing = set(self.knobs) - set(values)
+        if missing:
+            raise ValueError(f"{type(self).__name__} needs knobs: {sorted(missing)}")
+        self._artifact = Artifact(self._checked(values), source="static")
+        self._fixed = dict(params)
         for key, value in params.items():
             setattr(self, key, value)  # self.threshold, not self.p.threshold
+
+    def __getattr__(self, key: str) -> Any:
+        # Only reached when normal lookup fails, so knobs read as plain attributes
+        # (self.threshold) and always from the installed artifact.
+        artifact = self.__dict__.get("_artifact")
+        if artifact is not None and key in artifact.knobs:
+            return artifact.knobs[key]
+        raise AttributeError(f"{type(self).__name__!s} has no attribute {key!r}")
+
+    # --- what a control plane calls ----------------------------------------
+
+    @property
+    def params(self) -> dict[str, Any]:
+        """Every parameter in force: fixed ones and the installed knob values."""
+        return {**self._fixed, **self._artifact.knobs}
+
+    @property
+    def artifact(self) -> Artifact:
+        return self._artifact
+
+    def install(self, artifact: Artifact) -> Artifact:
+        """Swap in a learner's knob values, and model if it carries one, in one step.
+
+        Knobs the artifact leaves out keep their current value. Out-of-bounds values,
+        undeclared knobs and any change to a locked knob raise, and the policy keeps
+        running on what it had — a bad learner is refused here, not trusted. A single
+        reference assignment, so a concurrent `decide` sees the old or the new
+        artifact and never a mix. Returns what was installed, with its version.
+        """
+        unknown = set(artifact.knobs) - set(self.knobs)
+        if unknown:
+            raise ValueError(f"artifact sets undeclared knobs: {sorted(unknown)}")
+        current = self._artifact.knobs
+        moved = sorted(
+            k for k in self.locked if k in artifact.knobs and artifact.knobs[k] != current[k]
+        )
+        if moved:
+            raise ValueError(f"artifact moves locked knobs: {moved}")
+        values = self._checked({**current, **artifact.knobs})
+        installed = Artifact(
+            values,
+            source=artifact.source,
+            model=artifact.model if artifact.model is not None else self._artifact.model,
+            trained_on=artifact.trained_on,
+        )
+        self._artifact = installed
+        return installed
+
+    def _checked(self, values: Mapping[str, Any]) -> dict[str, Any]:
+        return {k: self.knobs[k].check(k, v) for k, v in values.items()}
 
     # --- what you write ---------------------------------------------------
 
@@ -144,6 +218,16 @@ class Policy:
 
     def defer(self, reason: str, retry_after_ms: int) -> Decision:
         return Decision(Verdict.DEFER, reason, retry_after_ms)
+
+    def maybe(self, p_admit: float, reason: str, retry_after_ms: int | None = None) -> Decision:
+        """Admit with probability `p_admit`, otherwise refuse for `reason`.
+
+        For a policy whose output is a probability — a TDM's action distribution, a
+        probabilistic shedder, a bandit exploring. The draw is made by `__call__` and
+        logged with its probability, so the record is usable for off-policy scoring.
+        """
+        verdict = Verdict.DEFER if retry_after_ms else Verdict.REJECT
+        return Decision(verdict, reason, retry_after_ms, p_admit=p_admit)
 
     # --- what your gateway calls ------------------------------------------
 
@@ -167,7 +251,14 @@ class Policy:
                 else Decision(self.on_error, "policy_error")
             )
 
+        p_policy = 1.0 if decision.admitted else (decision.p_admit or 0.0)
+        if not decision.admitted and p_policy > self._draw(request_id, "admit"):
+            decision = _ADMIT
         enforced = self._enforced(request_id)
+        enforce = 1.0 if request_id is None else self._enforced_share()
+        if request_id is None:  # no id, no draw: the outcome was certain
+            p_policy = 1.0 if decision.admitted else 0.0
+        artifact = self._artifact
         self.log.write(
             {
                 "at": time.time(),
@@ -178,7 +269,9 @@ class Policy:
                 "notes": self.notes,
                 "policy": self.name,
                 "baseline": self.baseline,
-                "params": self.params,
+                "params": {**self._fixed, **artifact.knobs},
+                # Which learner state made this decision: content hash of knobs + model.
+                "artifact": artifact.record(),
                 "provenance": self.provenance,
                 # The survey's axes, so a report can place this policy in the
                 # applicability table rather than a reader doing it by hand.
@@ -199,6 +292,14 @@ class Policy:
                 "retry_after_ms": decision.retry_after_ms,
                 "decide_us": int((time.perf_counter() - started) * 1e6),
                 "enforced": enforced,
+                # The probability a refusal here is enforced. With `enforced` it gives
+                # each admission its logged propensity, which off-policy evaluation of
+                # another policy over this log needs.
+                "enforce": self._enforced_share(),
+                # The probability this request was let in, given the state, over both
+                # the policy's own draw and the enforce split: the logged propensity.
+                "p_admit": p_policy + (1.0 - p_policy) * (1.0 - enforce),
+                "admitted": decision.admitted or not enforced,
                 "fault": fault,
             }
         )
@@ -232,3 +333,15 @@ class Policy:
         if self.enforce <= 0.0:
             return False
         return (zlib.crc32(request_id.encode()) % 1000) < self.enforce * 1000
+
+    def _enforced_share(self) -> float:
+        """The share of ids `_enforced` actually enforces: its split has 1000 buckets."""
+        return min(1.0, max(0.0, math.ceil(self.enforce * 1000) / 1000))
+
+    @staticmethod
+    def _draw(request_id: str | None, salt: str) -> float:
+        """A uniform draw in [0, 1), fixed by the request id for the same reasons the
+        enforce split is; salted so it is independent of that split."""
+        if request_id is None:
+            return 0.5
+        return (zlib.crc32(f"{salt}:{request_id}".encode()) % 100_000) / 100_000

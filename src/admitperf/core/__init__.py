@@ -10,7 +10,9 @@ is a consumer of what this produces and may do as it likes.
 
 from __future__ import annotations
 
+from admitperf.core.artifact import Artifact
 from admitperf.core.decision import Decision
+from admitperf.core.knob import Knob
 from admitperf.core.log import Log
 from admitperf.core.policy import Policy
 from admitperf.core.reasons import ADMITTED, REASONS
@@ -21,7 +23,9 @@ from admitperf.core.window import Window
 __all__ = [
     "ADMITTED",
     "REASONS",
+    "Artifact",
     "Decision",
+    "Knob",
     "Log",
     "Policy",
     "Signal",

@@ -56,6 +56,16 @@ def vllm_scrape(*, kv_usage: float, waiting: int, running: int) -> dict[str, flo
     }
 
 
+def _replay_kv_committed(m: Mapping[str, float]) -> float:
+    """The admission-control replay proxy's estimate: KV in use plus prompts sent but not
+    yet prefilled, over the pinned capacity."""
+    return m["acr:used_est"] / m["acr:C"]
+
+
+def _replay_prompt_share(m: Mapping[str, float]) -> float:
+    return m["acr:cand_prompt"] / m["acr:C"]
+
+
 KV_PRESSURE = Signal(
     "kv_pressure",
     # vLLM renamed gpu_cache_usage_perc -> kv_cache_usage_perc. Listing both makes a
@@ -101,6 +111,23 @@ PREFIX_HIT_RATE = Signal(
     "with high reuse is healthy, high use with low reuse is congestion.",
 )
 
+KV_COMMITTED = Signal(
+    "kv_committed",
+    ["admitperf:kv_committed", _replay_kv_committed],
+    lo=0.0,
+    help="KV in use plus the prompts already sent but not yet prefilled, as a share of "
+    "capacity. kv_pressure lags admission by a prefill; this does not, so it can pass 1.0 "
+    "when the gateway has committed more than fits.",
+)
+
+PROMPT_SHARE = Signal(
+    "prompt_share",
+    ["admitperf:prompt_share", _replay_prompt_share],
+    lo=0.0,
+    help="The candidate request's prompt as a share of KV capacity. A request signal, not "
+    "an engine one: the host supplies it per decision.",
+)
+
 #: Every shipped signal. The log records all of them per decision, not only the ones
 #: a policy read — which is what lets a report say "your signal never moved but queue
 #: depth hit 61", and what makes replaying another policy over the same log possible.
@@ -110,4 +137,6 @@ ALL: tuple[Signal, ...] = (
     RUNNING,
     GPU_UTIL,
     PREFIX_HIT_RATE,
+    KV_COMMITTED,
+    PROMPT_SHARE,
 )

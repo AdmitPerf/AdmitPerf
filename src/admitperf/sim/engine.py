@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from collections import deque
 
 from admitperf.core.signals import vllm_scrape
+from admitperf.sim.arrival import TIERS
 from admitperf.sim.cost import Cost
 from admitperf.sim.request import SimRequest
 
@@ -24,6 +26,12 @@ class Engine:
       sglang  the fewest decoded tokens, ties to the longest prompt
               (SGLang `_get_decode_retraction_order`)
 
+    `replicas` pools identical copies of the engine: n times the KV budget, batch
+    token budget and running slots, with each step's work split evenly across them,
+    so a step takes as long as one replica's share. It is a fluid approximation of a
+    load-balanced cluster, not per-replica routing. Setting it lower mid-run is losing
+    a replica: whatever no longer fits is evicted and recomputed, as on a real one.
+
     Not modelled: prefix caching, KV blocks (budget is in tokens), CPU offload, and the
     engine's own `watermark`, which is 0 by default in vLLM V1.
     """
@@ -35,6 +43,7 @@ class Engine:
         *,
         max_batched_tokens: int = 8192,
         max_running: int = 256,
+        replicas: int = 1,
     ) -> None:
         if rule not in RULES:
             raise ValueError(f"rule must be one of {RULES}, got {rule!r}")
@@ -46,6 +55,22 @@ class Engine:
         self.waiting: deque[SimRequest] = deque()
         self.running: list[SimRequest] = []
         self.preemptions = 0
+        self.replicas = replicas
+
+    @property
+    def replicas(self) -> int:
+        return self._replicas
+
+    @replicas.setter
+    def replicas(self, n: int) -> None:
+        if n < 1:
+            raise ValueError(f"replicas must be at least 1, got {n}")
+        self._replicas = n
+
+    @property
+    def cap(self) -> int:
+        """The KV budget across every replica, in tokens."""
+        return self.cost.kv_tokens * self._replicas
 
     @property
     def used(self) -> int:
@@ -64,10 +89,25 @@ class Engine:
 
     def metrics(self) -> dict[str, float]:
         return vllm_scrape(
-            kv_usage=min(1.0, self.used / self.cost.kv_tokens),
+            kv_usage=min(1.0, self.used / self.cap),
             waiting=len(self.waiting),
             running=len(self.running),
         )
+
+    def request_metrics(self, r: SimRequest) -> dict[str, float]:
+        """What a gateway knows about the engine and one candidate request: the scrape,
+        plus the KV it has committed (resident, plus every queued request's pending
+        tokens, and the rest of every running prompt still in prefill) and the candidate's
+        prompt, both as shares of the cache."""
+        cap = self.cap
+        prefill = sum(r.pending for r in self.running if not r.decoding)
+        committed = self.used + prefill + sum(q.pending for q in self.waiting)
+        m = self.metrics()
+        m["admitperf:kv_committed"] = committed / cap
+        m["admitperf:prompt_share"] = r.prompt / cap
+        m["admitperf:tier_rank"] = float(TIERS[r.arrival.tier])
+        m["admitperf:replicas"] = float(self._replicas)
+        return m
 
     def victim(self) -> SimRequest:
         if self.rule == "vllm":
@@ -82,13 +122,14 @@ class Engine:
 
     def step(self) -> list[SimRequest]:
         """Run one step and return the requests it finished."""
-        cap = self.cost.kv_tokens
+        cap = self.cap
+        n = self._replicas
         decode = [r for r in self.running if r.decoding]
         while decode and self.used + len(decode) > cap:
             self._evict(self.victim())
             decode = [r for r in self.running if r.decoding]
 
-        budget = self.max_batched_tokens - len(decode)
+        budget = self.max_batched_tokens * n - len(decode)
         free = cap - self.used - len(decode)
         work = {id(r): (r, 1) for r in decode}
         prefill = 0
@@ -100,7 +141,7 @@ class Engine:
                 break
             work[id(r)] = (r, chunk)
             budget, free, prefill = budget - chunk, free - chunk, prefill + chunk
-        while self.waiting and budget > 0 and free > 0 and len(self.running) < self.max_running:
+        while self.waiting and budget > 0 and free > 0 and len(self.running) < self.max_running * n:
             r = self.waiting.popleft()
             chunk = min(r.pending, budget, free)
             self.running.append(r)
@@ -114,7 +155,7 @@ class Engine:
             return []
 
         context = sum(r.computed for r in decode)
-        self.now += self.cost.step_s(len(decode), context, prefill)
+        self.now += self.cost.step_s(math.ceil(len(decode) / n), context / n, prefill / n)
         done = []
         for r, chunk in work.values():
             r.computed += chunk

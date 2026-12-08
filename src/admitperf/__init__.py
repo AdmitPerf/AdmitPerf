@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 
-from admitperf.core import REASONS, Decision, Log, Policy, Signal, Verdict
+from admitperf.core import REASONS, Artifact, Decision, Knob, Log, Policy, Signal, Verdict
 
 try:
     # Read from installed metadata rather than restating it. Two copies of a version
@@ -34,7 +34,9 @@ except PackageNotFoundError:  # a source tree with no install
 
 __all__ = [
     "REASONS",
+    "Artifact",
     "Decision",
+    "Knob",
     "Log",
     "Policy",
     "Signal",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import heapq
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from admitperf import __version__
 from admitperf.core.policy import Policy
@@ -32,6 +32,7 @@ def simulate(
     trace: str = "synthetic",
     seed: int | None = None,
     max_batched_tokens: int = 8192,
+    replicas: Sequence[tuple[float, int]] = ((0.0, 1),),
 ) -> SimResult:
     """Replay `arrivals` through `policy` into a simulated engine.
 
@@ -41,11 +42,19 @@ def simulate(
     decided again under the same id; one whose retry would land past `abandon_s` is
     abandoned. A request still unfinished at `horizon_s` is censored.
 
+    `replicas` is a schedule of `(t, n)`: from time t the engine pools n replicas. A
+    drop is replica loss, a rise a replica coming up (it serves from t; model cold
+    start by putting t where it would be ready).
+
     The policy's decision log is written as usual, but its `at` is wall-clock time,
     not simulated time.
     """
     cost = cost or Cost()
-    engine = Engine(cost, rule, max_batched_tokens=max_batched_tokens)
+    schedule = sorted(replicas)
+    if not schedule or schedule[0][0] > 0.0:
+        schedule.insert(0, (0.0, 1))
+    engine = Engine(cost, rule, max_batched_tokens=max_batched_tokens, replicas=schedule[0][1])
+    changes = schedule[1:]
     reqs = [SimRequest(a) for a in sorted(arrivals, key=lambda a: a.t)]
     door: list[tuple[float, int, SimRequest]] = [(r.arrival.t, i, r) for i, r in enumerate(reqs)]
     heapq.heapify(door)
@@ -57,12 +66,14 @@ def simulate(
             engine.now = max(engine.now, door[0][0])
         if engine.now >= horizon:
             break
+        while changes and changes[0][0] <= engine.now:
+            engine.replicas = changes.pop(0)[1]
         while door and door[0][0] <= engine.now:
             t, _, r = heapq.heappop(door)
             if not engine.fits(r):
                 r.status = "error"
                 continue
-            d = policy(engine.metrics(), request_id=r.request_id)
+            d = policy(engine.request_metrics(r), request_id=r.request_id)
             if d.admitted:
                 r.t_send = t
                 engine.submit(r)
@@ -98,5 +109,6 @@ def simulate(
         "prefix_cache": False,
         "hold_limit_s": hold_limit_s,
         "length_band": None,
+        "replicas": [list(c) for c in schedule],
     }
     return SimResult(header, reqs, abandon_s)
