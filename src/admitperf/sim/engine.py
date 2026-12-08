@@ -230,6 +230,7 @@ class Engine:
             if self.prefix_cache:
                 hit = self._hit(r, free)
                 r.computed, r.cached = hit, r.cached + hit
+                r.queried += r.prompt + r.generated
                 self.prefix_hits += hit
                 self.prefix_queries += r.prompt + r.generated
                 free -= hit

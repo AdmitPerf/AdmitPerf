@@ -73,8 +73,8 @@ class SimResult:
                 sum(1 for r in recs if r["status"] == "session_ended") / n if n else None
             ),
             "prefix_hit_rate": (
-                sum(r["cached_tokens"] for r in by["ok"]) / prompt
-                if (prompt := sum(r["prompt_tokens"] for r in by["ok"]))
+                sum(r["cached_tokens"] for r in by["ok"]) / queried
+                if (queried := sum(r["queried_tokens"] for r in by["ok"]))
                 else None
             ),
             "censored": censored,

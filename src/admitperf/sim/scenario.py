@@ -14,26 +14,45 @@ _MIX = {"critical": 0.1, "standard": 0.6, "batch": 0.3}
 _CRITICAL_HEAVY = {"critical": 0.5, "standard": 0.3, "batch": 0.2}
 
 
-def phased(phases: Sequence[Phase], *, seed: int = 0) -> tuple[list[Arrival], Schedule]:
+def phased(
+    phases: Sequence[Phase], *, seed: int = 0, block_tokens: int = 16
+) -> tuple[list[Arrival], Schedule]:
     """Arrivals for each phase in turn, and the replica schedule to pass to `simulate`.
 
-    Seeded, so every policy in a comparison faces exactly the same requests.
+    Seeded, so every policy in a comparison faces exactly the same requests. Session
+    turns carry prefix `blocks` of `block_tokens`; pass the same value to `simulate`.
     """
     rng = random.Random(seed)
     out: list[Arrival] = []
     schedule: Schedule = []
+    sessions = 0
     start = 0.0
     for p in phases:
         names, weights = zip(*p.tiers.items(), strict=True)
-        if not schedule or schedule[-1][1] != p.replicas:
+        begin = start if p.at_s is None else p.at_s
+        if p.at_s is None and (not schedule or schedule[-1][1] != p.replicas):
             schedule.append((start, p.replicas))
-        t, end = start, start + p.duration_s
+        t, end = begin, begin + p.duration_s
         while p.rate > 0 and (t := t + rng.expovariate(p.rate)) < end:
             tier = rng.choices(names, weights)[0]
-            out.append(
-                Arrival(f"r{len(out)}", t, rng.randint(*p.prompt), rng.randint(*p.output), tier)
-            )
-        start = end
+            if p.turns[1] == 1:
+                out.append(
+                    Arrival(f"r{len(out)}", t, rng.randint(*p.prompt), rng.randint(*p.output), tier)
+                )
+                continue
+            sid, base = f"s{sessions}", sessions << 32
+            sessions += 1
+            context = 0
+            for k in range(rng.randint(*p.turns)):
+                prompt = context + rng.randint(*p.prompt)
+                output = rng.randint(*p.output)
+                think = rng.expovariate(1 / p.think_s) if k and p.think_s else 0.0
+                blocks = tuple(range(base, base + prompt // block_tokens))
+                out.append(Arrival(f"r{len(out)}", t, prompt, output, tier, sid, think, blocks))
+                context = prompt + output
+        if p.at_s is None:
+            start = end
+    out.sort(key=lambda a: a.t)
     return out, schedule
 
 
@@ -92,6 +111,33 @@ def _replica_add(rate: float, d: float) -> list[Phase]:
     return [Phase(d, rate, tiers=_MIX, replicas=1), Phase(d, rate, tiers=_MIX, replicas=2)]
 
 
+def _multi_turn(rate: float, d: float) -> list[Phase]:
+    # Chat sessions of 2-8 turns, a few seconds apart. `rate` counts sessions, and
+    # each turn's prompt carries the conversation so far.
+    return [
+        Phase(
+            2 * d, rate, prompt=(128, 1024), output=(64, 512), tiers=_MIX, turns=(2, 8), think_s=5.0
+        )
+    ]
+
+
+def _agent_surge(rate: float, d: float) -> list[Phase]:
+    # From phase_s, coding-agent sessions arrive on top of the one-shot traffic: 5-30
+    # quick steps, each adding a tool result to a growing context and producing a short
+    # output. Synthetic; `read_copilot` gives the measured shape.
+    agents = Phase(
+        d,
+        rate / 4,
+        prompt=(500, 4000),
+        output=(32, 256),
+        tiers={"standard": 1.0},
+        turns=(5, 30),
+        think_s=1.0,
+        at_s=d,
+    )
+    return [Phase(2 * d, rate, tiers=_MIX), agents]
+
+
 #: Name to phases(rate, phase_s). One drift each, at `phase_s` (the burst sits around
 #: it), so before and after can be scored apart; `steady` is the control.
 SCENARIOS: dict[str, Callable[[float, float], list[Phase]]] = {
@@ -101,11 +147,13 @@ SCENARIOS: dict[str, Callable[[float, float], list[Phase]]] = {
     "burst": _burst,
     "replica_loss": _replica_loss,
     "replica_add": _replica_add,
+    "multi_turn": _multi_turn,
+    "agent_surge": _agent_surge,
 }
 
 
 def scenario(
-    name: str, *, rate: float = 4.0, phase_s: float = 300.0, seed: int = 0
+    name: str, *, rate: float = 4.0, phase_s: float = 300.0, seed: int = 0, block_tokens: int = 16
 ) -> tuple[list[Arrival], Schedule]:
     """A named drifting workload: its arrivals and replica schedule.
 
@@ -116,4 +164,4 @@ def scenario(
     """
     if name not in SCENARIOS:
         raise ValueError(f"unknown scenario {name!r}; one of {sorted(SCENARIOS)}")
-    return phased(SCENARIOS[name](rate, phase_s), seed=seed)
+    return phased(SCENARIOS[name](rate, phase_s), seed=seed, block_tokens=block_tokens)

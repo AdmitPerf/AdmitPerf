@@ -32,6 +32,7 @@ class SimRequest:
     max_gap: float = 0.0
     status: str = "ok"
     cached: int = 0
+    queried: int = 0
     _paused_since: float | None = None
     _pinned: tuple[int, ...] = ()
 
@@ -110,6 +111,7 @@ class SimRequest:
             "tier": a.tier,
             "evictions": self.evictions,
             "cached_tokens": self.cached,
+            "queried_tokens": self.queried,
             "pauses_s": list(self.pauses),
             "door_wait_s": door_wait,
             "first_wait_s": first_wait,

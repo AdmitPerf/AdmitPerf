@@ -37,10 +37,20 @@ from admitperf.sim.scenario import SCENARIOS, curve_phases, phased, scenario
 from admitperf.sim.simulate import simulate
 from admitperf.sim.slo import DEFAULT_SLOS, SLO
 from admitperf.sim.target import Target
-from admitperf.sim.trace import poisson, rate_curve, read_azure, read_burstgpt, read_jsonl
+from admitperf.sim.trace import (
+    MOONCAKE_BLOCK_TOKENS,
+    poisson,
+    rate_curve,
+    read_azure,
+    read_burstgpt,
+    read_copilot,
+    read_jsonl,
+    read_mooncake,
+)
 
 __all__ = [
     "DEFAULT_SLOS",
+    "MOONCAKE_BLOCK_TOKENS",
     "SCENARIOS",
     "SLO",
     "Arrival",
@@ -57,7 +67,9 @@ __all__ = [
     "rate_curve",
     "read_azure",
     "read_burstgpt",
+    "read_copilot",
     "read_jsonl",
+    "read_mooncake",
     "scenario",
     "simulate",
 ]
