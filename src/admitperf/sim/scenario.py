@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from admitperf.sim.arrival import Arrival
 from admitperf.sim.phase import Phase
@@ -28,13 +28,38 @@ def phased(phases: Sequence[Phase], *, seed: int = 0) -> tuple[list[Arrival], Sc
         if not schedule or schedule[-1][1] != p.replicas:
             schedule.append((start, p.replicas))
         t, end = start, start + p.duration_s
-        while (t := t + rng.expovariate(p.rate)) < end:
+        while p.rate > 0 and (t := t + rng.expovariate(p.rate)) < end:
             tier = rng.choices(names, weights)[0]
             out.append(
                 Arrival(f"r{len(out)}", t, rng.randint(*p.prompt), rng.randint(*p.output), tier)
             )
         start = end
     return out, schedule
+
+
+def curve_phases(
+    rates: Sequence[float],
+    *,
+    bin_s: float = 60.0,
+    mean_rate: float = 4.0,
+    speedup: float = 1.0,
+    prompt: tuple[int, int] = (1024, 8192),
+    output: tuple[int, int] = (128, 1024),
+    tiers: Mapping[str, float] = _MIX,
+) -> list[Phase]:
+    """One phase per bin of a measured load shape (`trace.rate_curve`), such as a day
+    of the Azure per-minute rate, rescaled to average `mean_rate` requests per second.
+
+    `speedup` shortens each bin: 1440 one-minute bins at `speedup=60` replay a day in
+    24 minutes. Only the shape comes from the trace; lengths and tiers are drawn as in
+    any phase, so the load over time is the one thing that varies.
+    """
+    mean = sum(rates) / len(rates) if rates else 0.0
+    if mean <= 0:
+        raise ValueError("the curve needs at least one bin with arrivals")
+    if mean_rate <= 0 or speedup <= 0:
+        raise ValueError("mean_rate and speedup must be positive")
+    return [Phase(bin_s / speedup, r * mean_rate / mean, prompt, output, tiers) for r in rates]
 
 
 def _steady(rate: float, d: float) -> list[Phase]:

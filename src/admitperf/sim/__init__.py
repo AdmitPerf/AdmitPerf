@@ -17,6 +17,10 @@ replica loss or addition) to compare a policy that adapts with one that does not
 
 `summary()` also scores each tier against a hard and a soft SLO (`DEFAULT_SLOS`).
 
+`read_azure` and `read_burstgpt` load the public Azure 2024 and BurstGPT traces (never
+committed here). `rate_curve` takes a trace's load shape, and `curve_phases` replays it,
+such as a day of the Azure per-minute rate.
+
 Standard library only, like `core`: a simulator anyone can run is the point.
 """
 
@@ -27,11 +31,11 @@ from admitperf.sim.cost import Cost
 from admitperf.sim.engine import Engine
 from admitperf.sim.phase import Phase
 from admitperf.sim.result import SimResult
-from admitperf.sim.scenario import SCENARIOS, phased, scenario
+from admitperf.sim.scenario import SCENARIOS, curve_phases, phased, scenario
 from admitperf.sim.simulate import simulate
 from admitperf.sim.slo import DEFAULT_SLOS, SLO
 from admitperf.sim.target import Target
-from admitperf.sim.trace import poisson, read_jsonl
+from admitperf.sim.trace import poisson, rate_curve, read_azure, read_burstgpt, read_jsonl
 
 __all__ = [
     "DEFAULT_SLOS",
@@ -43,8 +47,12 @@ __all__ = [
     "Phase",
     "SimResult",
     "Target",
+    "curve_phases",
     "phased",
     "poisson",
+    "rate_curve",
+    "read_azure",
+    "read_burstgpt",
     "read_jsonl",
     "scenario",
     "simulate",
