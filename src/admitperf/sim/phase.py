@@ -12,6 +12,7 @@ from admitperf.sim.arrival import TIERS
 class Phase:
     """`duration_s` of Poisson arrivals at `rate`, lengths uniform in the ranges, tiers
     drawn from `tiers` (name to weight), and `replicas` serving from the phase's start.
+    A `rate` of 0 is a quiet stretch with no arrivals.
 
     A drifting workload is a list of these. What differs between two phases is the
     drift; everything else is held fixed, so the change is the only cause.
@@ -25,8 +26,8 @@ class Phase:
     replicas: int = 1
 
     def __post_init__(self) -> None:
-        if self.duration_s <= 0 or self.rate <= 0:
-            raise ValueError("a phase needs a positive duration and rate")
+        if self.duration_s <= 0 or self.rate < 0:
+            raise ValueError("a phase needs a positive duration and a rate of at least 0")
         unknown = set(self.tiers) - set(TIERS)
         if unknown:
             raise ValueError(f"unknown tiers {sorted(unknown)}; use {sorted(TIERS)}")
