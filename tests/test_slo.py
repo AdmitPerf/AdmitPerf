@@ -92,3 +92,12 @@ def test_a_simulated_run_scores_every_tier_and_soft_never_beats_hard() -> None:
     assert set(s["slos"]) == set(DEFAULT_SLOS)
     for tier in s["slo_by_tier"].values():
         assert 0.0 <= tier["soft_goodput"] <= tier["hard_goodput"] <= 1.0
+
+
+def test_a_censored_request_is_left_out_of_the_wasted_rate() -> None:
+    reqs = [
+        _done("missed", "critical", 1.2, 0.05),
+        SimRequest(Arrival("open", 0.0, 100, 11, "critical"), t_send=0.0, status="censored"),
+    ]
+    s = _result(reqs).summary(slos={"critical": CRIT})["slo_by_tier"]["critical"]
+    assert s["hard_goodput"] == 0.0 and s["wasted_rate"] == 1.0

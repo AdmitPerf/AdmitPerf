@@ -113,12 +113,13 @@ def _slo_by_tier(recs: list[dict[str, Any]], slos: Mapping[str, SLO]) -> dict[st
         ]
         met_admitted = sum(1 for _, met in admitted if met)
         n = len(mine)
+        decided = n - sum(1 for r in mine if r["status"] == "censored")
         out[tier] = {
             "requests": n,
             "admitted": len(admitted),
             "hard_goodput": sum(1 for _, met, _ in scored if met) / n,
             "soft_goodput": sum(credit for _, _, credit in scored) / n,
             "precision": met_admitted / len(admitted) if admitted else None,
-            "wasted_rate": (len(admitted) - met_admitted) / n,
+            "wasted_rate": (len(admitted) - met_admitted) / decided if decided else None,
         }
     return out
