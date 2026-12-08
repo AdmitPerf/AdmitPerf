@@ -82,3 +82,14 @@ def test_the_gateway_sees_tier_and_replicas() -> None:
     assert m["admitperf:tier_rank"] == 0.0 and m["admitperf:replicas"] == 3.0
     with pytest.raises(ValueError, match="at least 1"):
         e.replicas = 0
+
+
+def test_a_running_prompt_mid_prefill_counts_as_committed() -> None:
+    from admitperf.sim import Engine
+    from admitperf.sim.request import SimRequest
+
+    e = Engine(Cost(kv_tokens=1000))
+    r = SimRequest(Arrival("a", 0.0, 600, 10, "standard"), computed=200)
+    e.running.append(r)
+    m = e.request_metrics(SimRequest(Arrival("b", 0.0, 100, 10, "standard")))
+    assert m["admitperf:kv_committed"] == pytest.approx(0.6)

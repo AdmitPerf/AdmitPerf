@@ -212,3 +212,13 @@ def test_knobs_and_artifacts_import_without_third_party_packages() -> None:
         "assert not bad, bad\n"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_an_enforce_share_finer_than_the_split_logs_what_was_enforced(tmp_path) -> None:
+    path = tmp_path / "d.jsonl"
+    with KvThreshold(threshold=0.9, log=path, enforce=0.9995) as p:
+        for i in range(200):
+            p(BUSY, request_id=f"r{i}")
+    recs = Log.read(path)
+    assert all(r["enforced"] for r in recs)
+    assert all(r["p_admit"] == 0.0 and r["enforce"] == 1.0 for r in recs)

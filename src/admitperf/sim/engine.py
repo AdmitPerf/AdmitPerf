@@ -97,9 +97,11 @@ class Engine:
     def request_metrics(self, r: SimRequest) -> dict[str, float]:
         """What a gateway knows about the engine and one candidate request: the scrape,
         plus the KV it has committed (resident, plus every queued request's pending
-        tokens) and the candidate's prompt, both as shares of the cache."""
+        tokens, and the rest of every running prompt still in prefill) and the candidate's
+        prompt, both as shares of the cache."""
         cap = self.cap
-        committed = self.used + sum(q.pending for q in self.waiting)
+        prefill = sum(r.pending for r in self.running if not r.decoding)
+        committed = self.used + prefill + sum(q.pending for q in self.waiting)
         m = self.metrics()
         m["admitperf:kv_committed"] = committed / cap
         m["admitperf:prompt_share"] = r.prompt / cap

@@ -154,3 +154,10 @@ def test_no_admission_log_also_feeds_the_dataset(tmp_path: Path) -> None:
     pol.close()
     rows = rows_from_log(log)
     assert len(rows) == 50 and all(r.admitted and r.propensity == 1.0 for r in rows)
+
+
+def test_an_admission_without_an_outcome_is_unsupported() -> None:
+    x = vector(_m(0.1)) or []
+    rows = [Row(f"r{i}", x, "admit", True, 1.0, None, "p", None) for i in range(10)]
+    est = evaluate(rows, _model_with(1.2), max_risk=0.5, boot=10)
+    assert est.admit_rate == 1.0 and est.unsupported == 1.0
