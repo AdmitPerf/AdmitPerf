@@ -15,6 +15,8 @@ the way the shared schema says.
 `scenario` builds workloads that drift mid-run (tier mix, output length, a burst,
 replica loss or addition) to compare a policy that adapts with one that does not.
 
+`summary()` also scores each tier against a hard and a soft SLO (`DEFAULT_SLOS`).
+
 Standard library only, like `core`: a simulator anyone can run is the point.
 """
 
@@ -27,15 +29,20 @@ from admitperf.sim.phase import Phase
 from admitperf.sim.result import SimResult
 from admitperf.sim.scenario import SCENARIOS, phased, scenario
 from admitperf.sim.simulate import simulate
+from admitperf.sim.slo import DEFAULT_SLOS, SLO
+from admitperf.sim.target import Target
 from admitperf.sim.trace import poisson, read_jsonl
 
 __all__ = [
+    "DEFAULT_SLOS",
     "SCENARIOS",
+    "SLO",
     "Arrival",
     "Cost",
     "Engine",
     "Phase",
     "SimResult",
+    "Target",
     "phased",
     "poisson",
     "read_jsonl",
