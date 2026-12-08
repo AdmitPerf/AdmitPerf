@@ -38,9 +38,10 @@ class LatencySloAdmitter(Policy):
 
     Deviations from llm-d:
 
-    - One endpoint. AdmitPerf's metrics describe one engine or one pooled cluster, so
-      "no endpoint is valid, idle or cold" becomes "this one is not". Per-replica
-      routing would restore the loop over endpoints.
+    - One endpoint. AdmitPerf's metrics describe one engine or the whole cluster as a
+      pool (`sim.Cluster` included), so "no endpoint is valid, idle or cold" becomes
+      "the pool is not". With `sim.lookahead` on a `Cluster`, the prediction is for
+      the replica the router would pick.
     - Sheddable means `tier_rank >= sheddable_rank`. llm-d sheds priority < 0.
     - Idle means no running and no waiting requests. llm-d counts the requests its
       router dispatched to the endpoint, which the engine's queue stands in for.

@@ -123,22 +123,32 @@ class Engine:
         """Blocks cached in free memory, which a new request may reuse or overwrite."""
         return self._unpinned
 
-    def _hit(self, r: SimRequest, free: int) -> int:
-        """Leading blocks of `r` cached, that fit in `free` tokens; pinned for `r`."""
+    def cached_prefix(self, r: SimRequest, limit: int | None = None) -> int:
+        """How many of `r`'s leading blocks are cached, never covering its last token
+        or more than `limit` tokens."""
+        if not self.prefix_cache:
+            return 0
         b = self.block_tokens
-        limit = min(r.prompt + r.generated - 1, free - 1)
+        cap = r.prompt + r.generated - 1
+        if limit is not None:
+            cap = min(cap, limit)
         n = 0
         for h in r.arrival.blocks:
-            if (n + 1) * b > limit or h not in self._cache:
+            if (n + 1) * b > cap or h not in self._cache:
                 break
             n += 1
+        return n
+
+    def _hit(self, r: SimRequest, free: int) -> int:
+        """Leading blocks of `r` cached, that fit in `free` tokens; pinned for `r`."""
+        n = self.cached_prefix(r, free - 1)
         r._pinned = r.arrival.blocks[:n]
         for h in r._pinned:
             if self._cache[h] == 0:
                 self._unpinned -= 1
             self._cache[h] += 1
             self._cache.move_to_end(h)
-        return n * b
+        return n * self.block_tokens
 
     def _release(self, r: SimRequest) -> None:
         """`r` stops using its KV: its pinned blocks unpin and its full blocks stay

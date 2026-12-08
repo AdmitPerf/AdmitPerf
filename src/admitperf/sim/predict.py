@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 
+from admitperf.sim.cluster import Cluster
 from admitperf.sim.engine import Engine
 from admitperf.sim.request import SimRequest
 
@@ -11,10 +12,13 @@ from admitperf.sim.request import SimRequest
 TPOT_TOKENS = 16
 
 
-def lookahead(engine: Engine, r: SimRequest, *, max_steps: int = 20_000) -> dict[str, float]:
+def lookahead(
+    engine: Engine | Cluster, r: SimRequest, *, max_steps: int = 20_000
+) -> dict[str, float]:
     """The TTFT and TPOT `r` would see if sent now and nothing else arrived.
 
-    A copy of the engine, with `r` queued, is stepped until `r` has its first token and
+    A copy of the engine (or cluster, where the router places `r`), with `r` queued,
+    is stepped until `r` has its first token and
     up to `TPOT_TOKENS` more. It knows the engine's exact state, so it is better than a
     learned predictor on the current load and blind to the load still to come. Returns
     nothing when `r` gets no token within `max_steps`, which the caller reads as no

@@ -11,6 +11,7 @@ from admitperf import __version__
 from admitperf.core.policy import Policy
 from admitperf.core.verdict import Verdict
 from admitperf.sim.arrival import Arrival
+from admitperf.sim.cluster import Cluster
 from admitperf.sim.cost import Cost
 from admitperf.sim.engine import Engine
 from admitperf.sim.request import SimRequest
@@ -36,9 +37,10 @@ def simulate(
     max_batched_tokens: int = 8192,
     replicas: Sequence[tuple[float, int]] = ((0.0, 1),),
     slos: Mapping[str, SLO] | None = None,
-    predict: Callable[[Engine, SimRequest], Mapping[str, float]] | None = None,
+    predict: Callable[[Engine | Cluster, SimRequest], Mapping[str, float]] | None = None,
     prefix_cache: bool = False,
     block_tokens: int = 16,
+    router: str | None = None,
 ) -> SimResult:
     """Replay `arrivals` through `policy` into a simulated engine.
 
@@ -57,6 +59,9 @@ def simulate(
     rest of its session never arrives and is recorded as `session_ended`.
     `prefix_cache` turns on the engine's prefix cache over `Arrival.blocks`.
 
+    With no `router` the replicas are pooled into one engine (`Engine`). With one, each
+    replica is its own engine and the router places every admitted request (`Cluster`).
+
     `slos` gives each request its tier's hard TTFT and TPOT deadlines as request signals
     (`slo_ttft_s`, `slo_tpot_s`), as a gateway would read them from headers. `predict`
     adds what a latency predictor would say about the candidate (`sim.predict.lookahead`).
@@ -69,14 +74,26 @@ def simulate(
     schedule = sorted(replicas)
     if not schedule or schedule[0][0] > 0.0:
         schedule.insert(0, (0.0, 1))
-    engine = Engine(
-        cost,
-        rule,
-        max_batched_tokens=max_batched_tokens,
-        replicas=schedule[0][1],
-        prefix_cache=prefix_cache,
-        block_tokens=block_tokens,
-    )
+    engine: Engine | Cluster
+    if router is None:
+        engine = Engine(
+            cost,
+            rule,
+            max_batched_tokens=max_batched_tokens,
+            replicas=schedule[0][1],
+            prefix_cache=prefix_cache,
+            block_tokens=block_tokens,
+        )
+    else:
+        engine = Cluster(
+            cost,
+            rule,
+            router=router,
+            max_batched_tokens=max_batched_tokens,
+            replicas=schedule[0][1],
+            prefix_cache=prefix_cache,
+            block_tokens=block_tokens,
+        )
     changes = schedule[1:]
     reqs = [SimRequest(a) for a in sorted(arrivals, key=lambda a: a.t)]
     last: dict[str, SimRequest] = {}
@@ -167,5 +184,6 @@ def simulate(
         "hold_limit_s": hold_limit_s,
         "length_band": None,
         "replicas": [list(c) for c in schedule],
+        "router": router,
     }
     return SimResult(header, reqs, abandon_s)

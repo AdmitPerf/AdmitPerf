@@ -27,6 +27,7 @@ Standard library only, like `core`: a simulator anyone can run is the point.
 from __future__ import annotations
 
 from admitperf.sim.arrival import Arrival
+from admitperf.sim.cluster import Cluster
 from admitperf.sim.cost import Cost
 from admitperf.sim.engine import Engine
 from admitperf.sim.phase import Phase
@@ -48,6 +49,7 @@ __all__ = [
     "Phase",
     "SimResult",
     "Target",
+    "Cluster",
     "curve_phases",
     "lookahead",
     "phased",
