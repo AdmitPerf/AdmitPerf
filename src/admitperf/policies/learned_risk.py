@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from admitperf.core.artifact import Artifact
 from admitperf.core.decision import Decision
@@ -69,7 +69,7 @@ class LearnedRisk(Policy):
 
     @property
     def model(self) -> RiskModel:
-        return self.artifact.model
+        return cast(RiskModel, self.artifact.model)
 
     def decide(self, metrics: Mapping[str, float]) -> Decision:
         x = vector(metrics)

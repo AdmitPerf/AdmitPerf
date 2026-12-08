@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 import zlib
 from collections.abc import Mapping
@@ -254,7 +255,7 @@ class Policy:
         if not decision.admitted and p_policy > self._draw(request_id, "admit"):
             decision = _ADMIT
         enforced = self._enforced(request_id)
-        enforce = 1.0 if request_id is None else self.enforce
+        enforce = 1.0 if request_id is None else self._enforced_share()
         if request_id is None:  # no id, no draw: the outcome was certain
             p_policy = 1.0 if decision.admitted else 0.0
         artifact = self._artifact
@@ -294,7 +295,7 @@ class Policy:
                 # The probability a refusal here is enforced. With `enforced` it gives
                 # each admission its logged propensity, which off-policy evaluation of
                 # another policy over this log needs.
-                "enforce": self.enforce,
+                "enforce": self._enforced_share(),
                 # The probability this request was let in, given the state, over both
                 # the policy's own draw and the enforce split: the logged propensity.
                 "p_admit": p_policy + (1.0 - p_policy) * (1.0 - enforce),
@@ -332,6 +333,10 @@ class Policy:
         if self.enforce <= 0.0:
             return False
         return (zlib.crc32(request_id.encode()) % 1000) < self.enforce * 1000
+
+    def _enforced_share(self) -> float:
+        """The share of ids `_enforced` actually enforces: its split has 1000 buckets."""
+        return min(1.0, max(0.0, math.ceil(self.enforce * 1000) / 1000))
 
     @staticmethod
     def _draw(request_id: str | None, salt: str) -> float:
