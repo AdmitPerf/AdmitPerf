@@ -41,6 +41,7 @@ class Cluster:
         replicas: int = 1,
         prefix_cache: bool = False,
         block_tokens: int = 16,
+        abandon_s: float | None = None,
     ) -> None:
         if router not in ROUTERS:
             raise ValueError(f"router must be one of {ROUTERS}, got {router!r}")
@@ -49,6 +50,7 @@ class Cluster:
         self.router = router
         self.prefix_cache = prefix_cache
         self.block_tokens = block_tokens
+        self.abandon_s = abandon_s
         self.max_batched_tokens = max_batched_tokens
         self.max_running = max_running
         self.engines: list[Engine] = []
@@ -87,6 +89,7 @@ class Cluster:
             max_running=self.max_running,
             prefix_cache=self.prefix_cache,
             block_tokens=self.block_tokens,
+            abandon_s=self.abandon_s,
         )
 
     @property

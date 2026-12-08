@@ -39,6 +39,11 @@ class Engine:
     memory nothing else is using, freed least recently used first and, within one
     request, last block first. Blocks a running request uses cannot be freed.
 
+    With `abandon_s`, a client gives up on a request with no first token that long
+    after it arrived, as the replay client does: the engine aborts it from the queue or
+    the batch, frees its KV, and `step` returns it with status `abandoned`. A request
+    that already streamed a token is never abandoned, however long an eviction stalls it.
+
     Not modelled: a block becoming reusable as soon as it is computed (here only when
     its request finishes or is evicted); two running requests sharing a block's memory
     (each counts its own copy); KV blocks in the budget (it is in tokens); CPU offload;
@@ -55,6 +60,7 @@ class Engine:
         replicas: int = 1,
         prefix_cache: bool = False,
         block_tokens: int = 16,
+        abandon_s: float | None = None,
     ) -> None:
         if block_tokens < 1:
             raise ValueError(f"block_tokens must be at least 1, got {block_tokens}")
@@ -69,6 +75,7 @@ class Engine:
         self.running: list[SimRequest] = []
         self.preemptions = 0
         self.replicas = replicas
+        self.abandon_s = abandon_s
         self.prefix_cache = prefix_cache
         self.block_tokens = block_tokens
         #: Cached block hash to the number of running requests using it, oldest first.
@@ -205,7 +212,30 @@ class Engine:
         self.preemptions += 1
 
     def step(self) -> list[SimRequest]:
-        """Run one step and return the requests it finished."""
+        """Run one step and return the requests it finished or its clients abandoned."""
+        return self._abandon() + self._step()
+
+    def _abandon(self) -> list[SimRequest]:
+        if self.abandon_s is None:
+            return []
+        limit = self.abandon_s
+
+        def gone(r: SimRequest) -> bool:
+            return r.t_first is None and self.now - r.arrival.t >= limit
+
+        out = [r for r in self.waiting if gone(r)] + [r for r in self.running if gone(r)]
+        if not out:
+            return out
+        self.waiting = deque(r for r in self.waiting if not gone(r))
+        for r in out:
+            if r in self.running:
+                self.running.remove(r)
+                if self.prefix_cache:
+                    self._release(r)
+            r.status = "abandoned"
+        return out
+
+    def _step(self) -> list[SimRequest]:
         cap = self.cap
         n = self._replicas
         decode = [r for r in self.running if r.decoding]

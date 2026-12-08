@@ -41,6 +41,7 @@ def simulate(
     prefix_cache: bool = False,
     block_tokens: int = 16,
     router: str | None = None,
+    abandon_in_engine: bool = False,
 ) -> SimResult:
     """Replay `arrivals` through `policy` into a simulated engine.
 
@@ -48,7 +49,10 @@ def simulate(
     completed step, which is what a gateway scraping a real engine sees. Admitted
     requests join the engine queue. A defer comes back after `retry_after_ms` and is
     decided again under the same id; one whose retry would land past `abandon_s` is
-    abandoned. A request still unfinished at `horizon_s` is censored.
+    abandoned. A request still unfinished at `horizon_s` is censored. With
+    `abandon_in_engine`, a client also gives up on an admitted request with no first
+    token `abandon_s` after it arrived, and the engine aborts it, as in the replay runs;
+    off by default, so a run without it is unchanged.
 
     `replicas` is a schedule of `(t, n)`: from time t the engine pools n replicas. A
     drop is replica loss, a rise a replica coming up (it serves from t; model cold
@@ -83,6 +87,7 @@ def simulate(
             replicas=schedule[0][1],
             prefix_cache=prefix_cache,
             block_tokens=block_tokens,
+            abandon_s=abandon_s if abandon_in_engine else None,
         )
     else:
         engine = Cluster(
@@ -93,6 +98,7 @@ def simulate(
             replicas=schedule[0][1],
             prefix_cache=prefix_cache,
             block_tokens=block_tokens,
+            abandon_s=abandon_s if abandon_in_engine else None,
         )
     changes = schedule[1:]
     reqs = [SimRequest(a) for a in sorted(arrivals, key=lambda a: a.t)]
@@ -156,7 +162,11 @@ def simulate(
         if not engine.idle:
             for r in engine.step():
                 ttft_ms = None if r.t_first is None else (r.t_first - r.arrival.t) * 1000
-                policy.outcome(r.request_id, ttft_ms=ttft_ms, status=r.status)
+                dropped = r.status == "abandoned"
+                policy.outcome(r.request_id, ttft_ms=ttft_ms, status=r.status, dropped=dropped)
+                if dropped:
+                    end_session(r)
+                    continue
                 if (f := nxt.get(id(r))) is not None and r.t_done is not None:
                     f.arrival = replace(f.arrival, t=r.t_done + f.arrival.think_s)
                     heapq.heappush(door, (f.arrival.t, seq, f))
