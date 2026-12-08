@@ -29,7 +29,7 @@ class Cost:
     kv_tokens: int = 190_000
     source: str = "interim: Vidur A100 Llama-3-8B, scaled to Qwen3-8B; not calibrated"
 
-    def step_s(self, batch: int, context: int, prefill_tokens: int) -> float:
+    def step_s(self, batch: int, context: float, prefill_tokens: float) -> float:
         if batch == 0 and prefill_tokens == 0:
             return 0.0
         return self.c0 + self.c1 * batch + self.c2 * context + prefill_tokens / self.prefill_tps

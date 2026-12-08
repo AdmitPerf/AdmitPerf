@@ -10,6 +10,12 @@ from admitperf.learn.dataset import Row
 from admitperf.learn.model import RiskModel
 from admitperf.learn.reward import Reward
 
+_Term = tuple[float, float, float, bool, bool]
+
+
+def _mean(i: int, xs: Sequence[_Term]) -> float:
+    return sum(float(x[i]) for x in xs) / len(xs)
+
 
 @dataclass(frozen=True)
 class Estimate:
@@ -34,7 +40,7 @@ def _terms(
     judge: RiskModel,
     reward: Reward,
     max_committed: float | None,
-) -> list[tuple[float, float, float, bool, bool]]:
+) -> list[_Term]:
     out = []
     for r in rows:
         over = max_committed is not None and r.x[0] + r.x[1] > max_committed
@@ -80,15 +86,14 @@ def evaluate(
     n = len(t)
     if not n:
         raise ValueError("no rows")
-    mean = lambda i, xs: sum(x[i] for x in xs) / len(xs)  # noqa: E731
     rng = random.Random(seed)
-    boots = sorted(mean(2, [t[rng.randrange(n)] for _ in range(n)]) for _ in range(boot))
+    boots = sorted(_mean(2, [t[rng.randrange(n)] for _ in range(n)]) for _ in range(boot))
     admitted = sum(1 for x in t if x[3])
     return Estimate(
-        ips=mean(0, t),
-        dm=mean(1, t),
-        dr=mean(2, t),
-        lcb=boots[int(alpha * (boot - 1))] if boots else mean(2, t),
+        ips=_mean(0, t),
+        dm=_mean(1, t),
+        dr=_mean(2, t),
+        lcb=boots[int(alpha * (boot - 1))] if boots else _mean(2, t),
         admit_rate=admitted / n,
         unsupported=sum(1 for x in t if x[4]) / n,
         n=n,
