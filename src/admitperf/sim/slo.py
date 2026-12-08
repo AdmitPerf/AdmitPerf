@@ -38,13 +38,14 @@ class SLO:
         return {k: v for k, v in asdict(self).items() if v is not None}
 
 
-#: Starting values from the continuous-training design (docs/research/continuous-training.md,
-#: section 9), not yet locked. `critical` is the design's interactive tier: MLPerf's
-#: interactive TTFT/TPOT as the soft target, twice that as the deadline. `standard` takes
-#: MLPerf's server targets, with the client's 30 s give-up as the TTFT deadline. `batch`
-#: has only a completion deadline.
+#: The P1 design's values (AdmitPerf/self-improving-admission, docs/design.md section 9).
+#: Soft targets are MLPerf Inference's Llama 3.1 8B latency limits (loadgen/mlperf.conf at
+#: mlcommons/inference b0662794): `critical` uses the interactive scenario (TTFT 500 ms,
+#: TPOT 30 ms) with twice that as the deadline; `standard` uses the server scenario
+#: (TTFT 2 s, TPOT 100 ms), with the client's 30 s give-up as the TTFT deadline and twice
+#: the TPOT target as its deadline. `batch` has only a completion deadline.
 DEFAULT_SLOS: dict[str, SLO] = {
-    "critical": SLO(ttft=Target(0.45, 0.9), tpot=Target(0.04, 0.08)),
-    "standard": SLO(ttft=Target(2.0, 30.0), tpot=Target(0.2, 0.4)),
+    "critical": SLO(ttft=Target(0.5, 1.0), tpot=Target(0.03, 0.06)),
+    "standard": SLO(ttft=Target(2.0, 30.0), tpot=Target(0.1, 0.2)),
     "batch": SLO(e2e=Target(600.0, 600.0)),
 }
