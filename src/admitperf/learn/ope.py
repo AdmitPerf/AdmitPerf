@@ -21,8 +21,8 @@ def _mean(i: int, xs: Sequence[_Term]) -> float:
 class Estimate:
     """`dr` is the headline: the model's prediction, corrected by the logged outcomes
     wherever the logging policy could have admitted. `unsupported` is the share of
-    requests the candidate admits where the log's propensity was zero — there the
-    estimate is the model alone, extrapolating. `lcb` is a bootstrap lower bound on `dr`."""
+    requests the candidate admits where the log's propensity was zero, or where the log
+    admitted but recorded no outcome — there the estimate is the model alone. `lcb` is a bootstrap lower bound on `dr`."""
 
     ips: float
     dm: float
@@ -51,7 +51,7 @@ def _terms(
             continue
         q = judge.risk(r.x)
         dm = (1 - q) * reward.good + q * reward.bad
-        unsupported = r.propensity <= 0.0
+        unsupported = r.propensity <= 0.0 or (r.admitted and r.good is None)
         if r.admitted and r.good is not None and r.propensity > 0:
             obs = reward.of(r.good)
             ips = obs / r.propensity
