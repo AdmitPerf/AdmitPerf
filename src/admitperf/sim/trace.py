@@ -65,12 +65,12 @@ def read_azure(
     seed: int = 0,
 ) -> list[Arrival]:
     """The Azure LLM inference trace 2024 (CSV: `TIMESTAMP`, `ContextTokens`,
-    `GeneratedTokens`), with times in seconds from its first request.
+    `GeneratedTokens`), with times in seconds from the trace's first row.
 
     Download it from github.com/Azure/AzurePublicDataset (CC BY 4.0; cite DynamoLLM,
     HPCA 2025); it is never committed here. `since`/`until` keep a window of the trace,
-    in seconds from its start. The trace has no tiers, so each request draws one from
-    `tiers` (name to weight), seeded.
+    in seconds from its start, and the kept times restart at `since`. The trace has no
+    tiers, so each request draws one from `tiers` (name to weight), seeded.
     """
     with Path(path).open(newline="") as f:
         rows = [
@@ -81,7 +81,7 @@ def read_azure(
             )
             for d in csv.DictReader(f)
         ]
-    return _arrivals(rows, since, until, tiers, seed)
+    return _arrivals(rows, min((r[0] for r in rows), default=0.0), since, until, tiers, seed)
 
 
 def read_burstgpt(
@@ -94,7 +94,8 @@ def read_burstgpt(
     seed: int = 0,
 ) -> list[Arrival]:
     """A BurstGPT trace (CSV: `Timestamp` in seconds, `Model`, `Request tokens`,
-    `Response tokens`, ...), with times in seconds from its first request.
+    `Response tokens`, ...), with times in seconds from the trace's first row, so a
+    `model` filter keeps the trace's clock.
 
     Download it from github.com/HPMLL/BurstGPT (CC BY 4.0); it is never committed here.
     `model` keeps one model's requests (`ChatGPT` or `GPT-4`). Window and tiers work as
@@ -102,11 +103,12 @@ def read_burstgpt(
     """
     with Path(path).open(newline="") as f:
         rows = [
-            (float(d["Timestamp"]), int(d["Request tokens"]), int(d["Response tokens"]))
+            (float(d["Timestamp"]), int(d["Request tokens"]), int(d["Response tokens"]), d["Model"])
             for d in csv.DictReader(f)
-            if model is None or d["Model"] == model
         ]
-    return _arrivals(rows, since, until, tiers, seed)
+    t0 = min((r[0] for r in rows), default=0.0)
+    kept = [r[:3] for r in rows if model is None or r[3] == model]
+    return _arrivals(kept, t0, since, until, tiers, seed)
 
 
 def rate_curve(arrivals: Iterable[Arrival], *, bin_s: float = 60.0) -> list[float]:
@@ -124,6 +126,7 @@ def rate_curve(arrivals: Iterable[Arrival], *, bin_s: float = 60.0) -> list[floa
 
 def _arrivals(
     rows: list[tuple[float, int, int]],
+    t0: float,
     since: float,
     until: float,
     tiers: Mapping[str, float],
@@ -136,7 +139,6 @@ def _arrivals(
         return []
     rng = random.Random(seed)
     names, weights = zip(*tiers.items(), strict=True)
-    t0 = rows[0][0]
     out: list[Arrival] = []
     for t, prompt, output in rows:
         if since <= t - t0 < until:

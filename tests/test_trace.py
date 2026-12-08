@@ -66,6 +66,12 @@ def test_burstgpt_reads_seconds_and_filters_by_model(tmp_path: Path) -> None:
     assert [a.t for a in read_burstgpt(p, model="ChatGPT")] == [0.0, 113.0]
 
 
+def test_a_model_filter_keeps_the_trace_clock_for_windows(tmp_path: Path) -> None:
+    p = _write(tmp_path, "burst.csv", BURSTGPT)
+    assert [a.t for a in read_burstgpt(p, model="GPT-4")] == [40.0]
+    assert read_burstgpt(p, model="GPT-4", until=30.0) == []
+
+
 def test_tiers_are_drawn_by_weight_and_seeded(tmp_path: Path) -> None:
     p = _write(tmp_path, "burst.csv", BURSTGPT)
     mix = {"critical": 0.5, "batch": 0.5}
