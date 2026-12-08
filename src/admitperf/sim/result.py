@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from admitperf.sim.request import SimRequest
+from admitperf.sim.slo import DEFAULT_SLOS, SLO
 
 
 def _pct(values: list[float], q: float) -> float | None:
@@ -35,9 +37,16 @@ class SimResult:
         arm = self.header["arm"]
         return [r.record(self.header["run_id"], arm, self.abandon_s) for r in self.requests]
 
-    def summary(self, *, since: float = 0.0, until: float = math.inf) -> dict[str, Any]:
+    def summary(
+        self,
+        *,
+        since: float = 0.0,
+        until: float = math.inf,
+        slos: Mapping[str, SLO] = DEFAULT_SLOS,
+    ) -> dict[str, Any]:
         """Scores for requests arriving in [since, until): score a drift's before and
-        after apart, or the whole run by default."""
+        after apart, or the whole run by default. `slo_by_tier` scores each tier against
+        its hard and soft SLO in `slos`."""
         recs = [r for r in self.records() if since <= r["t_arr"] < until]
         n = len(recs)
         by = {s: [r for r in recs if r["status"] == s] for s in ("ok", "rejected", "abandoned")}
@@ -81,4 +90,35 @@ class SimResult:
                 if (count := sum(1 for r in recs if r["tier"] == tier))
             },
             "mean_tpot_s": sum(tpot) / len(tpot) if tpot else None,
+            "slo_by_tier": _slo_by_tier(recs, slos),
+            "slos": {tier: slo.as_dict() for tier, slo in sorted(slos.items())},
         }
+
+
+def _slo_by_tier(recs: list[dict[str, Any]], slos: Mapping[str, SLO]) -> dict[str, Any]:
+    """Per tier: hard and soft goodput over every arrival, and, over the requests let in
+    and finished or abandoned, the share that met the hard SLO (precision) and the share
+    of arrivals let in that missed it (wasted). Censored requests have no outcome yet, so
+    they count only in the goodput denominator."""
+    out: dict[str, Any] = {}
+    for tier in sorted({r["tier"] for r in recs}):
+        if tier not in slos:
+            raise ValueError(f"no SLO for tier {tier!r}; slos has {sorted(slos)}")
+        mine = [r for r in recs if r["tier"] == tier]
+        scored = [(r, *slos[tier].score(r)) for r in mine]
+        admitted = [
+            (r, met)
+            for r, met, _ in scored
+            if r["t_send"] is not None and r["status"] != "censored"
+        ]
+        met_admitted = sum(1 for _, met in admitted if met)
+        n = len(mine)
+        out[tier] = {
+            "requests": n,
+            "admitted": len(admitted),
+            "hard_goodput": sum(1 for _, met, _ in scored if met) / n,
+            "soft_goodput": sum(credit for _, _, credit in scored) / n,
+            "precision": met_admitted / len(admitted) if admitted else None,
+            "wasted_rate": (len(admitted) - met_admitted) / n,
+        }
+    return out
