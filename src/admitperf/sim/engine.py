@@ -236,6 +236,75 @@ class Engine:
         return out
 
     def _step(self) -> list[SimRequest]:
+        if self.rule == "vllm":
+            return self._step_vllm()
+        return self._step_sglang()
+
+    def _step_vllm(self) -> list[SimRequest]:
+        """vLLM V1 `Scheduler.schedule()` (v0.32.0), in tokens instead of blocks.
+
+        Running requests in order each take a chunk, one token to decode or as much of
+        the prompt as the token budget allows. A chunk that does not fit in free KV
+        preempts the newest running request, repeatedly, and a request that preempts
+        itself ends the pass. Queued requests are admitted only in a step that preempted
+        nothing; each gets a chunk sized by the token budget alone, and one that does not
+        fit stops admission (`allocate_slots` returns None, then `break`). Neither kind
+        of chunk is shrunk to fit free memory."""
+        cap = self.cap
+        n = self._replicas
+        budget = self.max_batched_tokens * n
+        work: dict[int, tuple[SimRequest, int]] = {}
+        reserved = 0
+        preempted = False
+        i = 0
+        while i < len(self.running) and budget > 0:
+            r = self.running[i]
+            chunk = 1 if r.decoding else min(r.pending, budget)
+            while self.used + reserved + chunk > cap:
+                victim = self.running[-1]
+                if id(victim) in work:
+                    budget += work[id(victim)][1]
+                    reserved -= work.pop(id(victim))[1]
+                self._evict(victim)
+                preempted = True
+                if victim is r:
+                    break
+            if r not in self.running:
+                break
+            work[id(r)] = (r, chunk)
+            reserved += chunk
+            budget -= chunk
+            i += 1
+        while (
+            not preempted
+            and self.waiting
+            and budget > 0
+            and len(self.running) < self.max_running * n
+        ):
+            r = self.waiting[0]
+            free = cap - self.used - reserved
+            hit = self.cached_prefix(r, free - 1) * self.block_tokens if self.prefix_cache else 0
+            chunk = min(r.prompt + r.generated - hit, budget)
+            if hit + chunk > free:
+                break
+            self.waiting.popleft()
+            if self.prefix_cache:
+                hit = self._hit(r, free)
+                r.computed, r.cached = hit, r.cached + hit
+                r.queried += r.prompt + r.generated
+                self.prefix_hits += hit
+                self.prefix_queries += r.prompt + r.generated
+            self.running.append(r)
+            work[id(r)] = (r, chunk)
+            reserved += chunk
+            budget -= chunk
+        if not work:
+            if self.prefix_cache:
+                self._trim()
+            return []
+        return self._advance(work)
+
+    def _step_sglang(self) -> list[SimRequest]:
         cap = self.cap
         n = self._replicas
         decode = [r for r in self.running if r.decoding]
@@ -277,6 +346,13 @@ class Engine:
                 self._trim()
             return []
 
+        return self._advance(work)
+
+    def _advance(self, work: dict[int, tuple[SimRequest, int]]) -> list[SimRequest]:
+        """Run the scheduled chunks as one step and return the requests it finished."""
+        n = self._replicas
+        decode = [r for r, chunk in work.values() if r.decoding]
+        prefill = sum(chunk for r, chunk in work.values() if not r.decoding)
         context = sum(r.computed for r in decode)
         self.now += self.cost.step_s(math.ceil(len(decode) / n), context / n, prefill / n)
         done = []
