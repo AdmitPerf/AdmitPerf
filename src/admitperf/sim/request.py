@@ -31,7 +31,9 @@ class SimRequest:
     pauses: list[float] = field(default_factory=list)
     max_gap: float = 0.0
     status: str = "ok"
+    cached: int = 0
     _paused_since: float | None = None
+    _pinned: tuple[int, ...] = ()
 
     @property
     def request_id(self) -> str:
@@ -107,6 +109,7 @@ class SimRequest:
             "trace_output_tokens": a.output_tokens,
             "tier": a.tier,
             "evictions": self.evictions,
+            "cached_tokens": self.cached,
             "pauses_s": list(self.pauses),
             "door_wait_s": door_wait,
             "first_wait_s": first_wait,

@@ -69,6 +69,14 @@ class SimResult:
             "requests": n,
             "rejected_rate": len(by["rejected"]) / n if n else None,
             "abandoned_rate": len(by["abandoned"]) / n if n else None,
+            "session_ended_rate": (
+                sum(1 for r in recs if r["status"] == "session_ended") / n if n else None
+            ),
+            "prefix_hit_rate": (
+                sum(r["cached_tokens"] for r in by["ok"]) / prompt
+                if (prompt := sum(r["prompt_tokens"] for r in by["ok"]))
+                else None
+            ),
             "censored": censored,
             "censored_rate": censored / n if n else None,
             "hold_p50_s": _pct(holds, 0.50),

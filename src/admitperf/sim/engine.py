@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-from collections import deque
+from collections import OrderedDict, deque
 
-from admitperf.core.signals import vllm_scrape
+from admitperf.core.signals import PREFIX_COUNTERS, vllm_scrape
 from admitperf.sim.arrival import TIERS
 from admitperf.sim.cost import Cost
 from admitperf.sim.request import SimRequest
@@ -32,8 +32,17 @@ class Engine:
     load-balanced cluster, not per-replica routing. Setting it lower mid-run is losing
     a replica: whatever no longer fits is evicted and recomputed, as on a real one.
 
-    Not modelled: prefix caching, KV blocks (budget is in tokens), CPU offload, and the
-    engine's own `watermark`, which is 0 by default in vLLM V1.
+    `prefix_cache` follows vLLM's automatic prefix caching at the granularity of
+    `block_tokens`. A request entering the batch skips the prefill of its longest run of
+    leading `Arrival.blocks` already cached, less the last prompt token, which is always
+    computed. A request that finishes or is evicted leaves its full blocks cached in
+    memory nothing else is using, freed least recently used first and, within one
+    request, last block first. Blocks a running request uses cannot be freed.
+
+    Not modelled: a block becoming reusable as soon as it is computed (here only when
+    its request finishes or is evicted); two running requests sharing a block's memory
+    (each counts its own copy); KV blocks in the budget (it is in tokens); CPU offload;
+    and the engine's own `watermark`, which is 0 by default in vLLM V1.
     """
 
     def __init__(
@@ -44,7 +53,11 @@ class Engine:
         max_batched_tokens: int = 8192,
         max_running: int = 256,
         replicas: int = 1,
+        prefix_cache: bool = False,
+        block_tokens: int = 16,
     ) -> None:
+        if block_tokens < 1:
+            raise ValueError(f"block_tokens must be at least 1, got {block_tokens}")
         if rule not in RULES:
             raise ValueError(f"rule must be one of {RULES}, got {rule!r}")
         self.cost = cost
@@ -56,6 +69,13 @@ class Engine:
         self.running: list[SimRequest] = []
         self.preemptions = 0
         self.replicas = replicas
+        self.prefix_cache = prefix_cache
+        self.block_tokens = block_tokens
+        #: Cached block hash to the number of running requests using it, oldest first.
+        self._cache: OrderedDict[int, int] = OrderedDict()
+        self._unpinned = 0
+        self.prefix_hits = 0
+        self.prefix_queries = 0
 
     @property
     def replicas(self) -> int:
@@ -88,11 +108,63 @@ class Engine:
         self.waiting.append(r)
 
     def metrics(self) -> dict[str, float]:
-        return vllm_scrape(
+        m = vllm_scrape(
             kv_usage=min(1.0, self.used / self.cap),
             waiting=len(self.waiting),
             running=len(self.running),
         )
+        if self.prefix_cache:
+            hits, queries = PREFIX_COUNTERS
+            m[hits], m[queries] = float(self.prefix_hits), float(self.prefix_queries)
+        return m
+
+    @property
+    def cached_blocks(self) -> int:
+        """Blocks cached in free memory, which a new request may reuse or overwrite."""
+        return self._unpinned
+
+    def _hit(self, r: SimRequest, free: int) -> int:
+        """Leading blocks of `r` cached, that fit in `free` tokens; pinned for `r`."""
+        b = self.block_tokens
+        limit = min(r.prompt + r.generated - 1, free - 1)
+        n = 0
+        for h in r.arrival.blocks:
+            if (n + 1) * b > limit or h not in self._cache:
+                break
+            n += 1
+        r._pinned = r.arrival.blocks[:n]
+        for h in r._pinned:
+            if self._cache[h] == 0:
+                self._unpinned -= 1
+            self._cache[h] += 1
+            self._cache.move_to_end(h)
+        return n * b
+
+    def _release(self, r: SimRequest) -> None:
+        """`r` stops using its KV: its pinned blocks unpin and its full blocks stay
+        cached, the last one first in line to be freed."""
+        for h in r._pinned:
+            self._cache[h] -= 1
+            if self._cache[h] == 0:
+                self._unpinned += 1
+        r._pinned = ()
+        full = r.arrival.blocks[: r.computed // self.block_tokens]
+        for h in reversed(full):
+            if h not in self._cache:
+                self._cache[h] = 0
+                self._unpinned += 1
+            self._cache.move_to_end(h)
+
+    def _trim(self) -> None:
+        """Free cached blocks, oldest first, until they fit beside the running batch."""
+        room = max(0, self.cap - self.used) // self.block_tokens
+        if self._unpinned <= room:
+            return
+        for h in [h for h, refs in self._cache.items() if refs == 0]:
+            if self._unpinned <= room:
+                break
+            del self._cache[h]
+            self._unpinned -= 1
 
     def request_metrics(self, r: SimRequest) -> dict[str, float]:
         """What a gateway knows about the engine and one candidate request: the scrape,
@@ -116,6 +188,8 @@ class Engine:
 
     def _evict(self, r: SimRequest) -> None:
         self.running.remove(r)
+        if self.prefix_cache:
+            self._release(r)
         r.evict()
         self.waiting.appendleft(r)
         self.preemptions += 1
@@ -143,6 +217,12 @@ class Engine:
             budget, free, prefill = budget - chunk, free - chunk, prefill + chunk
         while self.waiting and budget > 0 and free > 0 and len(self.running) < self.max_running * n:
             r = self.waiting.popleft()
+            if self.prefix_cache:
+                hit = self._hit(r, free)
+                r.computed, r.cached = hit, r.cached + hit
+                self.prefix_hits += hit
+                self.prefix_queries += r.prompt + r.generated
+                free -= hit
             chunk = min(r.pending, budget, free)
             self.running.append(r)
             work[id(r)] = (r, chunk)
@@ -152,6 +232,8 @@ class Engine:
             # Partial prefills filled the cache and none can finish: free one.
             if self.running:
                 self._evict(self.victim())
+            if self.prefix_cache:
+                self._trim()
             return []
 
         context = sum(r.computed for r in decode)
@@ -166,4 +248,8 @@ class Engine:
                     done.append(r)
         for r in done:
             self.running.remove(r)
+            if self.prefix_cache:
+                self._release(r)
+        if self.prefix_cache:
+            self._trim()
         return done
