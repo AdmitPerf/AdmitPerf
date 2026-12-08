@@ -20,6 +20,7 @@ REASONS: dict[str, int] = {
     # the server cannot serve this now
     "kv_pressure": 503,
     "queue_depth": 503,
+    "concurrency_limit": 503,
     "capacity_reserved": 503,
     "wait_estimate_exceeded": 503,
     "deadline_infeasible": 503,

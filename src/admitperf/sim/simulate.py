@@ -46,8 +46,9 @@ def simulate(
     drop is replica loss, a rise a replica coming up (it serves from t; model cold
     start by putting t where it would be ready).
 
-    The policy's decision log is written as usual, but its `at` is wall-clock time,
-    not simulated time.
+    Each finished request is reported back through `policy.outcome` with its `ttft_ms`,
+    so a policy that learns from outcomes learns during the run. The policy's decision
+    log is written as usual, but its `at` is wall-clock time, not simulated time.
     """
     cost = cost or Cost()
     schedule = sorted(replicas)
@@ -87,7 +88,9 @@ def simulate(
             else:
                 r.status = "rejected"
         if not engine.idle:
-            engine.step()
+            for r in engine.step():
+                ttft_ms = None if r.t_first is None else (r.t_first - r.arrival.t) * 1000
+                policy.outcome(r.request_id, ttft_ms=ttft_ms, status=r.status)
 
     for r in reqs:
         if r.status == "ok" and r.t_done is None:
