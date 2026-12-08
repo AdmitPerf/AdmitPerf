@@ -31,6 +31,15 @@ def test_credit_is_full_at_soft_none_past_hard_and_linear_between() -> None:
     assert (step.credit(2.0), step.credit(2.01)) == (1.0, 0.0)
 
 
+def test_a_latency_on_the_deadline_meets_it_whatever_the_arrival_time() -> None:
+    t = Target(0.45, 0.9)
+    for arrival in (0.1, 0.2, 0.7, 3.3, 100.1, 86_400.3):
+        x = (arrival + 0.9) - arrival
+        assert t.met(x) and t.credit(x) == pytest.approx(0.0, abs=1e-6), arrival
+        y = (arrival + 0.45) - arrival
+        assert t.credit(y) == 1.0, arrival
+
+
 def test_a_target_refuses_nonsense() -> None:
     with pytest.raises(ValueError, match="soft <= hard"):
         Target(2.0, 1.0)

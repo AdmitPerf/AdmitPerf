@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+#: Latencies are differences of simulator timestamps, so rounding can push one that is
+#: exactly on a deadline just past it.
+_EPS = 1e-9
+
 
 @dataclass(frozen=True)
 class Target:
@@ -21,11 +25,11 @@ class Target:
             raise ValueError(f"need 0 < soft <= hard, got soft={self.soft}, hard={self.hard}")
 
     def met(self, x: float) -> bool:
-        return x <= self.hard
+        return x <= self.hard + _EPS
 
     def credit(self, x: float) -> float:
-        if x <= self.soft:
+        if x <= self.soft + _EPS:
             return 1.0
-        if x > self.hard:
+        if x > self.hard + _EPS:
             return 0.0
-        return (self.hard - x) / (self.hard - self.soft)
+        return max(0.0, (self.hard - x) / (self.hard - self.soft))
