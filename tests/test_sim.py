@@ -19,6 +19,7 @@ RECORD_KEYS = {
     "schema", "run_id", "arm", "oracle", "request_id", "t_arr", "t_send", "t_first_token",
     "t_done", "prompt_tokens", "output_tokens", "trace_output_tokens", "evictions", "pauses_s",
     "door_wait_s", "first_wait_s", "hold_s", "hold_incl_engine_queue_s", "max_gap_s", "status",
+    "tier",
 }  # fmt: skip
 
 

@@ -105,6 +105,7 @@ class SimRequest:
             "prompt_tokens": a.prompt_tokens,
             "output_tokens": self.generated,
             "trace_output_tokens": a.output_tokens,
+            "tier": a.tier,
             "evictions": self.evictions,
             "pauses_s": list(self.pauses),
             "door_wait_s": door_wait,

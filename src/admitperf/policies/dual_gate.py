@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from admitperf.core.decision import Decision
+from admitperf.core.knob import Knob
 from admitperf.core.policy import Policy
 from admitperf.core.signals import KV_PRESSURE, PREFIX_HIT_RATE
 
@@ -25,6 +26,10 @@ class DualGate(Policy):
     signal_quantity = "kv_pressure"
     slo_awareness = "throughput"
     signal_structure = "dual-gate"
+    knobs = {
+        "threshold": Knob(0.0, 1.0, doc="KV use at or above which the gate can close"),
+        "min_hit_rate": Knob(0.0, 1.0, doc="prefix reuse below which it does"),
+    }
 
     threshold: float
     min_hit_rate: float

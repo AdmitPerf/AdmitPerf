@@ -12,6 +12,9 @@ victim by vLLM's rule (newest first) or SGLang's (fewest decoded tokens first). 
 times come from a `Cost`. Every request ends as an `admitperf.request/1` record, scored
 the way the shared schema says.
 
+`scenario` builds workloads that drift mid-run (tier mix, output length, a burst,
+replica loss or addition) to compare a policy that adapts with one that does not.
+
 Standard library only, like `core`: a simulator anyone can run is the point.
 """
 
@@ -20,8 +23,22 @@ from __future__ import annotations
 from admitperf.sim.arrival import Arrival
 from admitperf.sim.cost import Cost
 from admitperf.sim.engine import Engine
+from admitperf.sim.phase import Phase
 from admitperf.sim.result import SimResult
+from admitperf.sim.scenario import SCENARIOS, phased, scenario
 from admitperf.sim.simulate import simulate
 from admitperf.sim.trace import poisson, read_jsonl
 
-__all__ = ["Arrival", "Cost", "Engine", "SimResult", "poisson", "read_jsonl", "simulate"]
+__all__ = [
+    "SCENARIOS",
+    "Arrival",
+    "Cost",
+    "Engine",
+    "Phase",
+    "SimResult",
+    "phased",
+    "poisson",
+    "read_jsonl",
+    "scenario",
+    "simulate",
+]

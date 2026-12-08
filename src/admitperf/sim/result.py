@@ -35,8 +35,10 @@ class SimResult:
         arm = self.header["arm"]
         return [r.record(self.header["run_id"], arm, self.abandon_s) for r in self.requests]
 
-    def summary(self) -> dict[str, Any]:
-        recs = self.records()
+    def summary(self, *, since: float = 0.0, until: float = math.inf) -> dict[str, Any]:
+        """Scores for requests arriving in [since, until): score a drift's before and
+        after apart, or the whole run by default."""
+        recs = [r for r in self.records() if since <= r["t_arr"] < until]
         n = len(recs)
         by = {s: [r for r in recs if r["status"] == s] for s in ("ok", "rejected", "abandoned")}
         censored = sum(1 for r in recs if r["status"] == "censored")
@@ -68,5 +70,15 @@ class SimResult:
                 sum(r["evictions"] for r in by["ok"]) / len(by["ok"]) if by["ok"] else None
             ),
             "goodput": good / n if n else None,
+            "goodput_by_tier": {
+                tier: sum(
+                    1
+                    for r in by["ok"]
+                    if r["tier"] == tier and r["hold_incl_engine_queue_s"] <= limit
+                )
+                / count
+                for tier in sorted({r["tier"] for r in recs})
+                if (count := sum(1 for r in recs if r["tier"] == tier))
+            },
             "mean_tpot_s": sum(tpot) / len(tpot) if tpot else None,
         }

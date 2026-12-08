@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from admitperf.policies.dual_gate import DualGate
 from admitperf.policies.kv_threshold import KvThreshold
+from admitperf.policies.learned_risk import LearnedRisk
 from admitperf.policies.no_admission import NoAdmission
 from admitperf.policies.queue_depth import QueueDepth
 
-__all__ = ["DualGate", "KvThreshold", "NoAdmission", "QueueDepth"]
+__all__ = ["DualGate", "KvThreshold", "LearnedRisk", "NoAdmission", "QueueDepth"]
