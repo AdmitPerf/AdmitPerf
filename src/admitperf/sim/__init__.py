@@ -30,6 +30,7 @@ from admitperf.sim.arrival import Arrival
 from admitperf.sim.cost import Cost
 from admitperf.sim.engine import Engine
 from admitperf.sim.phase import Phase
+from admitperf.sim.predict import lookahead
 from admitperf.sim.result import SimResult
 from admitperf.sim.scenario import SCENARIOS, curve_phases, phased, scenario
 from admitperf.sim.simulate import simulate
@@ -48,6 +49,7 @@ __all__ = [
     "SimResult",
     "Target",
     "curve_phases",
+    "lookahead",
     "phased",
     "poisson",
     "rate_curve",

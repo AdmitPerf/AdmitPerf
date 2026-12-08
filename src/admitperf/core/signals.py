@@ -128,6 +128,53 @@ PROMPT_SHARE = Signal(
     "an engine one: the host supplies it per decision.",
 )
 
+TIER_RANK = Signal(
+    "tier_rank",
+    ["admitperf:tier_rank"],
+    lo=0.0,
+    help="The candidate request's tier, as a rank: 0 is the most important. A request "
+    "signal the host supplies per decision.",
+)
+
+ELAPSED = Signal(
+    "elapsed_s",
+    ["admitperf:elapsed_s"],
+    lo=0.0,
+    help="Seconds since the candidate request first arrived, so a deferred request's "
+    "wait counts against its TTFT. A request signal.",
+)
+
+SLO_TTFT = Signal(
+    "slo_ttft_s",
+    ["admitperf:slo_ttft_s"],
+    lo=0.0,
+    help="The candidate request's TTFT objective in seconds; 0 or absent means none. "
+    "A request signal, as llm-d reads it from a header.",
+)
+
+SLO_TPOT = Signal(
+    "slo_tpot_s",
+    ["admitperf:slo_tpot_s"],
+    lo=0.0,
+    help="The candidate request's TPOT objective in seconds; 0 or absent means none.",
+)
+
+PREDICTED_TTFT = Signal(
+    "predicted_ttft_s",
+    ["admitperf:predicted_ttft_s"],
+    lo=0.0,
+    help="A predictor's TTFT for the candidate if sent now, in seconds from now. Produced "
+    "by a model outside the policy (llm-d's online-trained one, or the simulator's "
+    "lookahead), so its errors are the predictor's, not the policy's.",
+)
+
+PREDICTED_TPOT = Signal(
+    "predicted_tpot_s",
+    ["admitperf:predicted_tpot_s"],
+    lo=0.0,
+    help="A predictor's TPOT for the candidate if sent now, in seconds.",
+)
+
 #: Every shipped signal. The log records all of them per decision, not only the ones
 #: a policy read — which is what lets a report say "your signal never moved but queue
 #: depth hit 61", and what makes replaying another policy over the same log possible.
@@ -139,4 +186,10 @@ ALL: tuple[Signal, ...] = (
     PREFIX_HIT_RATE,
     KV_COMMITTED,
     PROMPT_SHARE,
+    TIER_RANK,
+    ELAPSED,
+    SLO_TTFT,
+    SLO_TPOT,
+    PREDICTED_TTFT,
+    PREDICTED_TPOT,
 )

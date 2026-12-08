@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import heapq
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from admitperf import __version__
 from admitperf.core.policy import Policy
@@ -14,6 +14,7 @@ from admitperf.sim.cost import Cost
 from admitperf.sim.engine import Engine
 from admitperf.sim.request import SimRequest
 from admitperf.sim.result import SimResult
+from admitperf.sim.slo import SLO
 
 RUN_SCHEMA = "admitperf.run/1"
 
@@ -33,6 +34,8 @@ def simulate(
     seed: int | None = None,
     max_batched_tokens: int = 8192,
     replicas: Sequence[tuple[float, int]] = ((0.0, 1),),
+    slos: Mapping[str, SLO] | None = None,
+    predict: Callable[[Engine, SimRequest], Mapping[str, float]] | None = None,
 ) -> SimResult:
     """Replay `arrivals` through `policy` into a simulated engine.
 
@@ -45,6 +48,10 @@ def simulate(
     `replicas` is a schedule of `(t, n)`: from time t the engine pools n replicas. A
     drop is replica loss, a rise a replica coming up (it serves from t; model cold
     start by putting t where it would be ready).
+
+    `slos` gives each request its tier's hard TTFT and TPOT deadlines as request signals
+    (`slo_ttft_s`, `slo_tpot_s`), as a gateway would read them from headers. `predict`
+    adds what a latency predictor would say about the candidate (`sim.predict.lookahead`).
 
     Each finished request is reported back through `policy.outcome` with its `ttft_ms`,
     so a policy that learns from outcomes learns during the run. The policy's decision
@@ -74,7 +81,16 @@ def simulate(
             if not engine.fits(r):
                 r.status = "error"
                 continue
-            d = policy(engine.request_metrics(r), request_id=r.request_id)
+            m = engine.request_metrics(r)
+            m["admitperf:elapsed_s"] = t - r.arrival.t
+            if slos is not None and (slo := slos.get(r.arrival.tier)) is not None:
+                if slo.ttft is not None:
+                    m["admitperf:slo_ttft_s"] = slo.ttft.hard
+                if slo.tpot is not None:
+                    m["admitperf:slo_tpot_s"] = slo.tpot.hard
+            if predict is not None:
+                m.update(predict(engine, r))
+            d = policy(m, request_id=r.request_id)
             if d.admitted:
                 r.t_send = t
                 engine.submit(r)
